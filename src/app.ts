@@ -26,7 +26,15 @@ export function createApp(): Express {
   app.use(requestIdMiddleware);
   app.use(requestLoggerMiddleware);
   app.use(helmet());
-  app.use(cors(corsOptions));
+
+  // Apple's OAuth callback arrives as a cross-site form_post navigation with
+  // Origin: https://appleid.apple.com — a browser redirect, not a
+  // CORS-controlled fetch, so the origin allowlist must not reject it.
+  const appleCallbackPath = `${appConfig.apiPrefix}/auth/oauth/apple/callback`;
+  app.use((req, res, next) => {
+    if (req.path === appleCallbackPath) return next();
+    return cors(corsOptions)(req, res, next);
+  });
   app.use(express.json({ limit: appConfig.jsonBodyLimit }));
   app.use(express.urlencoded({ extended: false, limit: appConfig.jsonBodyLimit }));
 

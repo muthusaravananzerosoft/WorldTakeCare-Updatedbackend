@@ -69,6 +69,17 @@ describe('CORS', () => {
     const res = await request(app).get('/api/v1/health');
     expect(res.status).toBe(200);
   });
+
+  it('lets the Apple form_post callback navigation through the origin allowlist', async () => {
+    const res = await request(app)
+      .post('/api/v1/auth/oauth/apple/callback')
+      .set('Origin', 'https://appleid.apple.com')
+      .send('code=fake&state=fake');
+
+    // Reaches the OAuth handler (redirects with an error), never CORS-blocked.
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toContain('#error=');
+  });
 });
 
 describe('request id', () => {
