@@ -1,0 +1,59 @@
+/**
+ * Socket.io event names — the contract shared with the web app and mobile
+ * apps. Payloads are documented in documentation/chat-and-calls.md.
+ *
+ * Client → server events accept an optional ack callback as the last
+ * argument and always answer `{ ok: true, data }` or
+ * `{ ok: false, error: { code, message, details? } }`.
+ */
+export const CHAT_EVENTS = {
+  // client → server
+  SEND: 'message:send',
+  DELIVERED: 'message:delivered',
+  READ: 'message:read',
+  TYPING_START: 'typing:start',
+  TYPING_STOP: 'typing:stop',
+  // server → client
+  MESSAGE_NEW: 'message:new',
+  MESSAGE_DELETED: 'message:deleted',
+  // message:delivered / message:read / typing:* are also pushed server → client
+  MESSAGE_DELIVERED: 'message:delivered',
+  MESSAGE_READ: 'message:read',
+} as const;
+
+export const CALL_EVENTS = {
+  // client → server
+  INVITE: 'call:invite',
+  RINGING: 'call:ringing',
+  ACCEPT: 'call:accept',
+  REJECT: 'call:reject',
+  CANCEL: 'call:cancel',
+  END: 'call:end',
+  BUSY: 'call:busy',
+  OFFER: 'webrtc:offer',
+  ANSWER: 'webrtc:answer',
+  ICE: 'webrtc:ice-candidate',
+  // server → client
+  INCOMING: 'call:incoming',
+  OUTGOING: 'call:outgoing',
+  ACCEPTED: 'call:accepted',
+  ANSWERED_ELSEWHERE: 'call:answered-elsewhere',
+  REJECTED: 'call:rejected',
+  CANCELLED: 'call:cancelled',
+  HANGUP: 'call:hangup',
+  TIMEOUT: 'call:timeout',
+  ENDED: 'call:ended',
+} as const;
+
+export const PRESENCE_EVENTS = {
+  // client → server
+  QUERY: 'presence:query',
+  // server → client
+  ONLINE: 'presence:online',
+  OFFLINE: 'presence:offline',
+} as const;
+
+export const SYSTEM_EVENTS = {
+  /** Sent once after a successful handshake. */
+  READY: 'session:ready',
+} as const;

@@ -1,27 +1,19 @@
-# Realtime layer (WebSockets)
+# Realtime layer (Socket.io)
 
-Not implemented yet. This folder will host the WebSocket server that attaches to the
-same HTTP server created in `src/server.ts`, sharing authentication with the REST API.
-
-## Why it is needed — legacy behaviour it replaces
-
-| Legacy mechanism (PHP) | Poll interval / source | Realtime replacement |
-|---|---|---|
-| Chat messages fetched by AJAX polling `ajax/chat-script_page.php?get` | `js/chat-functions.js` | `chat:message` event |
-| "New chat from X" pop-up via `?chat=new` polling | `js/chat-functions.js` | `chat:incoming` event |
-| Incoming video call via `polling.php` every **8 s** (state stored in the *caller's* PHP session — only works for the same browser session, see bug B-12) | `index.php` | `call:incoming`, `call:accepted`, `call:ended` events |
-| Online status recomputed on every page load (`online_user_check`, 5-minute window) | `php/define.php` | connection-based presence: `presence:online` / `presence:offline` |
-| Header badge counts recomputed on every page load | `header.inc.php` | `notification:counts` event |
-
-## Planned structure
+Implemented. Socket.io attaches to the HTTP server created in `src/server.ts` (same port, path
+`/socket.io`) and authenticates the handshake with the same JWT verifier as REST.
 
 ```
 realtime/
-  socket-server.ts     # attach to http.Server, authenticate the handshake
-  events.ts            # typed event names + payloads (shared with clients)
-  handlers/            # chat, presence, calls, notifications
+  socket-server.ts        # createSocketServer(): CORS, JWT handshake, user rooms, presence, handler wiring
+  gateway.ts              # realtimeGateway: emit to user:<id> rooms / sockets from services + REST controllers
+  events.ts               # event-name contract shared with web + mobile
+  socket-utils.ts         # bindEvent(): auth + rate limit + Zod validation + { ok, data | error } ack
+  socket-rate-limiter.ts  # per-socket fixed-window limits
+  handlers/               # chat, calls (WebRTC signaling), presence
 ```
 
-REST remains the source of truth for writes (mobile apps can use either); the socket
-layer only pushes events. A shared pub/sub (e.g. Redis) will be needed once the API runs
-on more than one instance — decision pending.
+Full event and endpoint reference: `documentation/chat-and-calls.md`.
+
+Scaling: presence and call state are in memory (single instance). To run several instances, add
+`@socket.io/redis-adapter` in `socket-server.ts` and move those maps to Redis.

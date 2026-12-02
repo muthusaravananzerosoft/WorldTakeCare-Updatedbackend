@@ -196,18 +196,18 @@ export const MODULES = [
   {
     name: 'chat',
     basePath: '/chat',
-    status: 'planned',
+    status: 'implemented',
     summary:
-      'Real-time one-to-one text chat with smilies (legacy: AJAX polling). Will move to WebSockets (src/realtime).',
+      'Real-time 1:1 chat between connected members over Socket.io (src/realtime): conversations, cursor-paged history, delivered/read receipts, typing, delete-for-me, unread counts, blocks. Merges legacy chat + private messages into one conversation model.',
     legacyFiles: ['chat.php', 'ajax/chat-script_page.php', 'js/chat-functions.js'],
     legacyTables: ['chat', 'smilies'],
   },
   {
     name: 'video-calls',
-    basePath: '/video-calls',
-    status: 'planned',
+    basePath: '/calls',
+    status: 'implemented',
     summary:
-      'One-to-one video call invitations and meeting lifecycle (Join → Expired) via VideoSDK.live.',
+      'One-to-one WebRTC audio/video calls: Socket.io signaling (invite/ring/accept/reject/cancel/end/busy/timeout + SDP/ICE relay), ICE server config (STUN + optional TURN), call logs and history. Replaces VideoSDK.live.',
     legacyFiles: [
       'video_chat.php',
       'video-call.php (incoming call list)',
@@ -227,9 +227,9 @@ export const MODULES = [
   {
     name: 'presence',
     basePath: '/presence',
-    status: 'planned',
+    status: 'implemented',
     summary:
-      'Online/offline status and visitor/member counters (legacy: 5-minute activity window).',
+      'Online/offline from open Socket.io connections + persisted last seen; visible only to connected members.',
     legacyFiles: ['php/php.inc.php#online_user_check', 'php/php.inc.php#get_online_users'],
     legacyTables: ['online_users'],
   },

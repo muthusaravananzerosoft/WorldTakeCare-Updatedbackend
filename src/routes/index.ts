@@ -1,5 +1,7 @@
 import { Router } from 'express';
 import { authRouter } from './auth.routes.js';
+import { callRouter } from './call.routes.js';
+import { chatRouter } from './chat.routes.js';
 import { connectionRouter } from './connection.routes.js';
 import { discoveryRouter } from './discovery.routes.js';
 import { favoriteRouter } from './favorite.routes.js';
@@ -7,6 +9,7 @@ import { guideProfileRouter } from './guide-profile.routes.js';
 import { guideRouter } from './guide.routes.js';
 import { healthRouter } from './health.routes.js';
 import { postRouter } from './post.routes.js';
+import { presenceRouter } from './presence.routes.js';
 import { referenceRouter } from './reference.routes.js';
 import { userRouter } from './user.routes.js';
 
@@ -28,3 +31,6 @@ apiRouter.use('/guides', guideRouter);
 apiRouter.use('/guides', guideProfileRouter);
 apiRouter.use('/users', userRouter);
 apiRouter.use('/reference', referenceRouter);
+apiRouter.use('/chat', chatRouter);
+apiRouter.use('/calls', callRouter);
+apiRouter.use('/presence', presenceRouter);

@@ -90,6 +90,18 @@ const envSchema = z.object({
   // Where the browser lands after an OAuth callback. Tokens ride in the URL
   // hash; defaults to {WEB_APP_URL}/login.
   OAUTH_FRONTEND_REDIRECT: z.url().optional(),
+  // ---- Realtime chat + WebRTC calls (Socket.io) ----
+  // Max characters in one chat message (after trimming).
+  CHAT_MESSAGE_MAX_LENGTH: z.coerce.number().int().min(1).max(10_000).default(2000),
+  // Seconds an unanswered call rings before the server marks it missed.
+  CALL_RING_TIMEOUT_SEC: z.coerce.number().int().min(10).max(120).default(40),
+  // Comma-separated STUN URLs (free). Defaults to Google's public STUN server.
+  STUN_URLS: z.string().default('stun:stun.l.google.com:19302'),
+  // Optional TURN relay (Metered free tier now, self-hosted coturn later).
+  // Comma-separated, e.g. turn:global.relay.metered.ca:80,turns:global.relay.metered.ca:443?transport=tcp
+  TURN_URLS: z.string().optional(),
+  TURN_USERNAME: z.string().optional(),
+  TURN_CREDENTIAL: z.string().optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;

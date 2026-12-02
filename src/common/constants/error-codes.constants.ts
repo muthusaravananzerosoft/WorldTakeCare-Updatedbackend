@@ -22,6 +22,12 @@ export const ERROR_CODES = {
   PAYLOAD_TOO_LARGE: 'PAYLOAD_TOO_LARGE',
   UNSUPPORTED_FILE_TYPE: 'UNSUPPORTED_FILE_TYPE',
   TOO_MANY_REQUESTS: 'TOO_MANY_REQUESTS',
+  /** Chat/call refused: users are not connected (accepted connection) or one blocked the other. */
+  CHAT_NOT_ALLOWED: 'CHAT_NOT_ALLOWED',
+  /** Call refused: the caller or callee is already in another call. */
+  USER_BUSY: 'USER_BUSY',
+  /** Call refused: the callee has no open socket (logged as a missed call). */
+  USER_OFFLINE: 'USER_OFFLINE',
   NOT_IMPLEMENTED: 'NOT_IMPLEMENTED',
   INTERNAL_ERROR: 'INTERNAL_ERROR',
 } as const;

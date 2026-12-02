@@ -1178,6 +1178,174 @@ export const openApiDocument = {
         },
       },
     },
+    // ---- chat (REST side; live events are Socket.io — documentation/chat-and-calls.md) ----
+    '/chat/conversations': {
+      get: {
+        tags: ['chat'],
+        summary: 'My conversations — last message, unread count, other user (also GET /chat)',
+        operationId: 'listConversations',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'page', in: 'query', schema: { type: 'integer', minimum: 1, default: 1 } },
+          { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 50, default: 20 } },
+        ],
+        responses: { '200': { description: 'Page of conversations' }, '401': { description: 'Missing or invalid token' } },
+      },
+      post: {
+        tags: ['chat'],
+        summary: 'Get or create the 1:1 conversation with a connected member',
+        operationId: 'openConversation',
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: { type: 'object', required: ['userId'], properties: { userId: { type: 'integer', minimum: 1 } } },
+            },
+          },
+        },
+        responses: {
+          '200': { description: 'Conversation { id, otherUser, canMessage }' },
+          '403': { description: 'CHAT_NOT_ALLOWED — not connected or blocked' },
+          '404': { description: 'User not found' },
+        },
+      },
+    },
+    '/chat/conversations/{id}/messages': {
+      get: {
+        tags: ['chat'],
+        summary: 'Message history (cursor): ?before=<msgId> for older, ?after=<msgId> to catch up',
+        operationId: 'listMessages',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } },
+          { name: 'before', in: 'query', schema: { type: 'integer', minimum: 1 } },
+          { name: 'after', in: 'query', schema: { type: 'integer', minimum: 0 } },
+          { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 100, default: 30 } },
+        ],
+        responses: { '200': { description: '{ messages (oldest→newest), nextCursor }' }, '404': { description: 'Conversation not found' } },
+      },
+      post: {
+        tags: ['chat'],
+        summary: 'Send a message (REST fallback — sockets use message:send)',
+        operationId: 'sendMessage',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['text'],
+                properties: { text: { type: 'string', maxLength: 2000 }, clientMsgId: { type: 'string', maxLength: 64 } },
+              },
+            },
+          },
+        },
+        responses: { '201': { description: '{ message }' }, '403': { description: 'CHAT_NOT_ALLOWED' } },
+      },
+    },
+    '/chat/conversations/{id}/read': {
+      post: {
+        tags: ['chat'],
+        summary: 'Mark messages read up to messageId (default: latest)',
+        operationId: 'markConversationRead',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
+        requestBody: {
+          content: { 'application/json': { schema: { type: 'object', properties: { messageId: { type: 'integer' } } } } },
+        },
+        responses: { '200': { description: '{ receipt }' } },
+      },
+    },
+    '/chat/messages/{id}': {
+      delete: {
+        tags: ['chat'],
+        summary: 'Delete a message for me only (soft delete)',
+        operationId: 'deleteMessageForMe',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
+        responses: { '200': { description: 'Deleted for me' }, '404': { description: 'Message not found' } },
+      },
+    },
+    '/chat/unread-count': {
+      get: {
+        tags: ['chat'],
+        summary: 'Total unread messages (header badge)',
+        operationId: 'chatUnreadCount',
+        security: [{ bearerAuth: [] }],
+        responses: { '200': { description: '{ unreadTotal }' } },
+      },
+    },
+    '/chat/blocks': {
+      get: {
+        tags: ['chat'],
+        summary: 'Members I blocked',
+        operationId: 'listBlocks',
+        security: [{ bearerAuth: [] }],
+        responses: { '200': { description: '{ blocked }' } },
+      },
+      post: {
+        tags: ['chat'],
+        summary: 'Block a member (stops chat + calls both ways)',
+        operationId: 'blockUser',
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: { type: 'object', required: ['userId'], properties: { userId: { type: 'integer', minimum: 1 } } },
+            },
+          },
+        },
+        responses: { '201': { description: 'Blocked' } },
+      },
+    },
+    '/chat/blocks/{userId}': {
+      delete: {
+        tags: ['chat'],
+        summary: 'Unblock a member',
+        operationId: 'unblockUser',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'userId', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
+        responses: { '200': { description: 'Unblocked' } },
+      },
+    },
+    // ---- calls ----
+    '/calls/ice-servers': {
+      get: {
+        tags: ['video-calls'],
+        summary: 'ICE servers for RTCPeerConnection — Google STUN + TURN from env',
+        operationId: 'getIceServers',
+        security: [{ bearerAuth: [] }],
+        responses: { '200': { description: '{ iceServers: [{ urls, username?, credential? }] }' } },
+      },
+    },
+    '/calls/history': {
+      get: {
+        tags: ['video-calls'],
+        summary: 'My call history (cursor, newest first; also GET /calls)',
+        operationId: 'callHistory',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'before', in: 'query', schema: { type: 'integer', minimum: 1 } },
+          { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 100, default: 30 } },
+        ],
+        responses: { '200': { description: '{ calls, nextCursor }' } },
+      },
+    },
+    // ---- presence ----
+    '/presence': {
+      get: {
+        tags: ['presence'],
+        summary: 'Online / last seen for connected members (?userIds=1,2,3)',
+        operationId: 'getPresence',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'userIds', in: 'query', required: true, schema: { type: 'string', example: '12,25' } }],
+        responses: { '200': { description: '{ statuses: [{ userId, online, lastSeenAt }] }' } },
+      },
+    },
   },
   components: {
     securitySchemes: {

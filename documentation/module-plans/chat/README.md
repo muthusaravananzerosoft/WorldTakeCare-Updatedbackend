@@ -23,3 +23,7 @@ B-18 reflected XSS (raw `$_GET['content']` echoed back) · B-19 timestamps as st
 polling every few seconds · messages sent via GET query string · `chat_new` duplicate table.
 
 **Decision needed:** keep chat and private messages as two products (legacy) or merge into one conversation model.
+
+## Status: implemented (2026-12-02)
+
+See `documentation/chat-and-calls.md` for the REST endpoints, Socket.io events and DB tables.
