@@ -46,6 +46,24 @@ export const requireAuth: RequestHandler = async (req, _res, next) => {
   }
 };
 
+/**
+ * Attaches req.user when a valid Bearer token is present but never rejects —
+ * public listing routes use it to personalise cards (e.g. isFavorite) while
+ * staying anonymous-friendly.
+ */
+export const optionalAuth: RequestHandler = async (req, _res, next) => {
+  const header = req.get('Authorization');
+  const token = header?.startsWith('Bearer ') ? header.slice(7).trim() : undefined;
+  if (token) {
+    try {
+      req.user = await tokenVerifier(token);
+    } catch {
+      // Invalid/expired token on a public route → treat as anonymous.
+    }
+  }
+  next();
+};
+
 /** Requires an authenticated user with one of the given roles (e.g. requireRole(USER_ROLES.ADMIN)). */
 export function requireRole(...roles: readonly UserRole[]): RequestHandler {
   return (req, _res, next) => {

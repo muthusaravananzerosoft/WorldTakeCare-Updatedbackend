@@ -13,6 +13,10 @@ interface MemberDiscoveryQuery extends MemberDiscoveryFilters {
 export const discoveryController = {
   async listMembers(req: Request, res: Response) {
     const { page, limit, ...filters } = query<MemberDiscoveryQuery>(res);
-    sendSuccess(req, res, await profileService.discoverMembers(filters, page, limit));
+    sendSuccess(
+      req,
+      res,
+      await profileService.discoverMembers(filters, page, limit, req.user?.id),
+    );
   },
 };

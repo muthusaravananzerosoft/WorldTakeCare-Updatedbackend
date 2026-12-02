@@ -387,6 +387,8 @@ function mapPublic(row: PublicRow): GuidePublicDetail {
     verificationStatus: p.verificationStatus,
     rating: null,
     reviewCount: 0,
+    // Viewer-scoped — the service overlays the real flag for the caller.
+    isFavorite: false,
     bio: p.bio,
     guidingAreas: p.guidingAreas,
     certificationTitle: p.certificationTitle,

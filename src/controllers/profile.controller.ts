@@ -10,12 +10,12 @@ const query = <T>(res: Response) => res.locals.validated.query as T;
 export const profileController = {
   async newest(req: Request, res: Response) {
     const { limit } = query<{ limit: number }>(res);
-    sendSuccess(req, res, await profileService.newestMembers(limit));
+    sendSuccess(req, res, await profileService.newestMembers(limit, req.user?.id));
   },
 
   async publicMember(req: Request, res: Response) {
     const { id } = params<{ id: number }>(res);
-    sendSuccess(req, res, await profileService.getPublicMember(id));
+    sendSuccess(req, res, await profileService.getPublicMember(id, req.user?.id));
   },
 
   async get(req: Request, res: Response) {

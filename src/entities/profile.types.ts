@@ -80,6 +80,8 @@ export interface MemberDiscoveryCard {
   lookingToMeet: LookingToMeet | null;
   maritalStatus: MaritalStatus | null;
   traits: string[];
+  /** Heart-button state — true when the requesting user favourited this card. */
+  isFavorite: boolean;
 }
 
 export interface NamedOption {
@@ -231,6 +233,8 @@ export interface PublicMemberProfile extends Omit<PersonalProfile, 'dob'> {
   };
   visitedCountries: VisitedCountry[];
   visitingCountries: CountryRef[];
+  /** True when the requesting user favourited this member. */
+  isFavorite: boolean;
 }
 
 /** One card in the public newest-members listing (homepage). */
@@ -247,6 +251,8 @@ export interface MemberListItem {
   profileImage: string | null;
   /** True when the member has a row in online_users (legacy online dot). */
   online: boolean;
+  /** True when the requesting user favourited this member. */
+  isFavorite: boolean;
 }
 
 // ---- Reference options -----------------------------------------------------

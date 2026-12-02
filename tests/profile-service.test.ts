@@ -6,6 +6,7 @@ import type {
   ProfileUserRow,
   ProfileWrite,
 } from '../src/repositories/profile.repository.js';
+import type { FavoriteRepository } from '../src/repositories/favorite.repository.js';
 import type { ReferenceRepository } from '../src/repositories/reference.repository.js';
 import { createProfileService } from '../src/services/profile.service.js';
 
@@ -159,6 +160,20 @@ function fakeStorage() {
   return { storage, deleted };
 }
 
+function fakeFavorites(ids: number[] = []) {
+  const favorites: FavoriteRepository = {
+    findTarget: vi.fn(async () => null),
+    exists: vi.fn(async (_o: number, t: number) => ids.includes(t)),
+    add: vi.fn(async () => undefined),
+    remove: vi.fn(async () => false),
+    findCardsByOwner: vi.fn(async () => []),
+    findIdsByOwner: vi.fn(async (_o: number, targets: number[]) =>
+      targets.filter((t) => ids.includes(t)),
+    ),
+  };
+  return favorites;
+}
+
 function fakeReference() {
   const reference: ReferenceRepository = {
     listCountries: vi.fn(async () => COUNTRIES),
@@ -188,7 +203,7 @@ function fakeReference() {
 describe('profile service', () => {
   it('returns the assembled profile with resolved names, age and selections', async () => {
     const { profiles } = fakeProfiles();
-    const svc = createProfileService({ profiles, reference: fakeReference(), storage: fakeStorage().storage });
+    const svc = createProfileService({ profiles, reference: fakeReference(), storage: fakeStorage().storage, favorites: fakeFavorites() });
 
     const { profile } = await svc.getProfile(861);
 
@@ -222,13 +237,13 @@ describe('profile service', () => {
 
   it('404s when the user does not exist', async () => {
     const { profiles } = fakeProfiles(null);
-    const svc = createProfileService({ profiles, reference: fakeReference(), storage: fakeStorage().storage });
+    const svc = createProfileService({ profiles, reference: fakeReference(), storage: fakeStorage().storage, favorites: fakeFavorites() });
     await expect(svc.getProfile(999)).rejects.toMatchObject({ statusCode: 404 });
   });
 
   it('maps the PUT body to legacy columns inside one saveProfile call', async () => {
     const { profiles, writes } = fakeProfiles();
-    const svc = createProfileService({ profiles, reference: fakeReference(), storage: fakeStorage().storage });
+    const svc = createProfileService({ profiles, reference: fakeReference(), storage: fakeStorage().storage, favorites: fakeFavorites() });
 
     await svc.updateProfile(861, {
       personal: {
@@ -293,7 +308,7 @@ describe('profile service', () => {
 
   it('round-trips custom traits mixed with presets, normalized and deduped', async () => {
     const { profiles, writes } = fakeProfiles(baseRow({ other: '1,3,rock climbing' }));
-    const svc = createProfileService({ profiles, reference: fakeReference(), storage: fakeStorage().storage });
+    const svc = createProfileService({ profiles, reference: fakeReference(), storage: fakeStorage().storage, favorites: fakeFavorites() });
 
     // read — preset ids resolve to canonical values, custom tokens pass through
     const { profile } = await svc.getProfile(861);
@@ -312,7 +327,7 @@ describe('profile service', () => {
 
   it('skips unknown numeric trait tokens on read and clears traits on an empty array', async () => {
     const { profiles, writes } = fakeProfiles(baseRow({ other: '4,9' }));
-    const svc = createProfileService({ profiles, reference: fakeReference(), storage: fakeStorage().storage });
+    const svc = createProfileService({ profiles, reference: fakeReference(), storage: fakeStorage().storage, favorites: fakeFavorites() });
 
     const { profile } = await svc.getProfile(861);
     expect(profile.personal.traits).toEqual([]);
@@ -325,7 +340,7 @@ describe('profile service', () => {
 
   it('stores free text for lookingToMeet=other and leaves absent sections untouched', async () => {
     const { profiles, writes } = fakeProfiles();
-    const svc = createProfileService({ profiles, reference: fakeReference(), storage: fakeStorage().storage });
+    const svc = createProfileService({ profiles, reference: fakeReference(), storage: fakeStorage().storage, favorites: fakeFavorites() });
 
     await svc.updateProfile(861, {
       personal: {
@@ -350,7 +365,7 @@ describe('profile service', () => {
 
   it('rejects an unknown country code', async () => {
     const { profiles } = fakeProfiles();
-    const svc = createProfileService({ profiles, reference: fakeReference(), storage: fakeStorage().storage });
+    const svc = createProfileService({ profiles, reference: fakeReference(), storage: fakeStorage().storage, favorites: fakeFavorites() });
     await expect(
       svc.updateProfile(861, {
         personal: { firstName: 'A', lastName: 'B', countryOfBirth: 'ZZ' },
@@ -360,7 +375,7 @@ describe('profile service', () => {
 
   it('rejects a state that does not belong to the visited country', async () => {
     const { profiles } = fakeProfiles();
-    const svc = createProfileService({ profiles, reference: fakeReference(), storage: fakeStorage().storage });
+    const svc = createProfileService({ profiles, reference: fakeReference(), storage: fakeStorage().storage, favorites: fakeFavorites() });
     await expect(
       svc.updateProfile(861, {
         personal: { firstName: 'A', lastName: 'B' },
@@ -371,7 +386,7 @@ describe('profile service', () => {
 
   it('rejects duplicate countries and unknown race/height/education ids', async () => {
     const { profiles } = fakeProfiles();
-    const svc = createProfileService({ profiles, reference: fakeReference(), storage: fakeStorage().storage });
+    const svc = createProfileService({ profiles, reference: fakeReference(), storage: fakeStorage().storage, favorites: fakeFavorites() });
 
     await expect(
       svc.updateProfile(861, {
@@ -395,7 +410,7 @@ describe('profile service', () => {
       baseRow({ profile_img: oldPhoto, img: oldCover }),
     );
     const { storage, deleted } = fakeStorage();
-    const svc = createProfileService({ profiles, reference: fakeReference(), storage });
+    const svc = createProfileService({ profiles, reference: fakeReference(), storage, favorites: fakeFavorites() });
 
     const png = Buffer.concat([
       Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
@@ -422,7 +437,7 @@ describe('profile service', () => {
       }),
     );
     const { storage, deleted } = fakeStorage();
-    const svc = createProfileService({ profiles, reference: fakeReference(), storage });
+    const svc = createProfileService({ profiles, reference: fakeReference(), storage, favorites: fakeFavorites() });
 
     await svc.updateProfile(861, { removeProfileImage: true, removeCoverImage: true });
 
@@ -442,6 +457,7 @@ describe('profile service', () => {
       profiles,
       reference: fakeReference(),
       storage: fakeStorage().storage,
+      favorites: fakeFavorites(),
     });
 
     const fake = {
@@ -460,6 +476,7 @@ describe('profile service', () => {
       profiles,
       reference: fakeReference(),
       storage: fakeStorage().storage,
+      favorites: fakeFavorites(),
     });
 
     const { members } = await svc.newestMembers(15);
@@ -476,6 +493,7 @@ describe('profile service', () => {
       country: { id: 102, code: 'IN', name: 'India' },
       profileImage: 'https://api.test/uploads/member-photos/864/pic.png',
       online: true,
+      isFavorite: false,
     });
     // sparse member: no country/dob/photo/username → nulls, not crashes
     expect(members[1]).toMatchObject({
@@ -495,6 +513,7 @@ describe('profile service', () => {
       profiles,
       reference: fakeReference(),
       storage: fakeStorage().storage,
+      favorites: fakeFavorites(),
     });
     const filters = {
       q: 'Meena',
@@ -543,6 +562,7 @@ describe('profile service', () => {
       profiles,
       reference: fakeReference(),
       storage: fakeStorage().storage,
+      favorites: fakeFavorites(),
     });
 
     const { member } = await svc.getPublicMember(875);
@@ -584,6 +604,7 @@ describe('profile service', () => {
       profiles,
       reference: fakeReference(),
       storage: fakeStorage().storage,
+      favorites: fakeFavorites(),
     });
 
     await expect(svc.getPublicMember(999)).rejects.toMatchObject({ statusCode: 404 });

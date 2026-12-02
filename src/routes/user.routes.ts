@@ -2,7 +2,7 @@ import { Router, type NextFunction, type Request, type Response } from 'express'
 import { AppError } from '../common/errors/app-error.js';
 import { asyncHandler } from '../common/utils/async-handler.js';
 import { profileController } from '../controllers/profile.controller.js';
-import { requireAuth } from '../middleware/auth.middleware.js';
+import { optionalAuth, requireAuth } from '../middleware/auth.middleware.js';
 import { createRateLimiter } from '../middleware/rate-limit.middleware.js';
 import { createUpload } from '../middleware/upload.middleware.js';
 import { validate } from '../middleware/validate.middleware.js';
@@ -49,6 +49,7 @@ export const userRouter = Router();
 // Public — newest members for the homepage list (legacy front_new_members).
 userRouter.get(
   '/newest',
+  optionalAuth,
   validate({ query: newestMembersQuerySchema }),
   asyncHandler(profileController.newest),
 );
@@ -57,6 +58,7 @@ userRouter.get(
 // the user is an active, visible member).
 userRouter.get(
   '/:id',
+  optionalAuth,
   validate({ params: memberIdParamSchema }),
   asyncHandler(profileController.publicMember),
 );

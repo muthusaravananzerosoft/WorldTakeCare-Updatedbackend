@@ -177,7 +177,7 @@ function containsPattern(value: string): string {
  * role column wins; legacy rows may have role NULL so fall back to the
  * roles tinyint (1 = admin), mirroring mapRole() in user.repository.
  */
-const MEMBER_ROLE_CLAUSE = `((u.role IN ('member', 'user') OR
+export const MEMBER_ROLE_CLAUSE = `((u.role IN ('member', 'user') OR
        (u.role IS NULL AND COALESCE(u.roles, 3) <> 1))
        AND COALESCE(u.roles, 3) <> 1)`;
 

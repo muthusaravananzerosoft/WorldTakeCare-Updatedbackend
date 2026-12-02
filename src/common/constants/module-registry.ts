@@ -161,8 +161,10 @@ export const MODULES = [
   {
     name: 'favorites',
     basePath: '/favorites',
-    status: 'planned',
-    summary: 'Private bookmark list of other members.',
+    status: 'implemented',
+    summary:
+      'Private bookmark list of members and guides: list, add, remove, per-target status; ' +
+      'isFavorite flags on member discovery, member detail and guide cards.',
     legacyFiles: ['ajax/user-favorite.php', 'favorites.php'],
     legacyTables: ['favorites'],
   },

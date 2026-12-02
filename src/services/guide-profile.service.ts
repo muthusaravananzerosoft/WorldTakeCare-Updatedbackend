@@ -11,6 +11,8 @@ import { validateImageUpload } from '../integrations/storage/image-validation.js
 import { keyFromStoredUrl } from '../integrations/storage/local-disk-storage.js';
 import { localDiskStorage } from '../integrations/storage/local-disk-storage.js';
 import type { MediaStorage } from '../integrations/storage/media-storage.interface.js';
+import type { FavoriteRepository } from '../repositories/favorite.repository.js';
+import { favoriteRepository } from '../repositories/favorite.repository.js';
 import type { GuideProfileRepository } from '../repositories/guide-profile.repository.js';
 import { guideProfileRepository } from '../repositories/guide-profile.repository.js';
 import type { UserRepository } from '../repositories/user.repository.js';
@@ -20,6 +22,7 @@ export interface GuideProfileServiceDeps {
   profiles: GuideProfileRepository;
   users: UserRepository;
   storage: MediaStorage;
+  favorites: FavoriteRepository;
 }
 
 /** Fields a profile must complete before it can go public. */
@@ -47,7 +50,7 @@ const IMAGE_KIND: Record<
 };
 
 export function createGuideProfileService(deps: GuideProfileServiceDeps) {
-  const { profiles, users, storage } = deps;
+  const { profiles, users, storage, favorites } = deps;
 
   async function uploadImage(userId: number, file: Express.Multer.File | undefined, kind: ImageKind) {
     const cfg = IMAGE_KIND[kind];
@@ -136,10 +139,13 @@ export function createGuideProfileService(deps: GuideProfileServiceDeps) {
     },
 
     /** Public listing — published, active guides only. */
-    async listPublic(filters: GuideListFilters, request: PageRequest) {
+    async listPublic(filters: GuideListFilters, request: PageRequest, viewerId?: number) {
       const page = await profiles.findPublicPage(filters, request);
+      const favIds = viewerId
+        ? new Set(await favorites.findIdsByOwner(viewerId, page.items.map((g) => g.id)))
+        : new Set<number>();
       return {
-        guides: page.items,
+        guides: page.items.map((g) => ({ ...g, isFavorite: favIds.has(g.id) })),
         page: page.page,
         limit: page.pageSize,
         total: page.totalItems,
@@ -148,10 +154,13 @@ export function createGuideProfileService(deps: GuideProfileServiceDeps) {
     },
 
     /** Public detail — 404 for missing, draft, suspended or non-guide rows. */
-    async getPublicById(userId: number): Promise<GuidePublicDetail> {
+    async getPublicById(userId: number, viewerId?: number): Promise<GuidePublicDetail> {
       const guide = await profiles.findPublicById(userId);
       if (!guide) throw AppError.notFound('Guide not found');
-      return guide;
+      return {
+        ...guide,
+        isFavorite: viewerId ? await favorites.exists(viewerId, userId) : false,
+      };
     },
 
     /**
@@ -182,4 +191,5 @@ export const guideProfileService = createGuideProfileService({
   profiles: guideProfileRepository,
   users: userRepository,
   storage: localDiskStorage,
+  favorites: favoriteRepository,
 });

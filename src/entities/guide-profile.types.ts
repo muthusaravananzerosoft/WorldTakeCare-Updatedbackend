@@ -105,6 +105,8 @@ export interface GuidePublicCard {
   /** Placeholder until the reviews module exists. */
   rating: number | null;
   reviewCount: number;
+  /** Heart-button state — true when the requesting user favourited this guide. */
+  isFavorite: boolean;
 }
 
 export interface GuidePublicDetail extends GuidePublicCard {

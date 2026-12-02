@@ -447,7 +447,7 @@ export const openApiDocument = {
       get: {
         tags: ['users'],
         summary:
-          'Newest members for the public homepage — active, non-suspended members only (guides and admins excluded), ordered by registration date.',
+          'Newest members for the public homepage — active, non-suspended members only (guides and admins excluded), ordered by registration date. Optional Bearer auth: isFavorite reflects the caller.',
         operationId: 'newestMembers',
         parameters: [
           {
@@ -468,7 +468,7 @@ export const openApiDocument = {
       get: {
         tags: ['users'],
         summary:
-          'Public member profile — full profile minus private fields (age instead of dob; zip/timezone omitted). 404 unless the user is an active, visible member.',
+          'Public member profile — full profile minus private fields (age instead of dob; zip/timezone omitted). 404 unless the user is an active, visible member. Optional Bearer auth: isFavorite reflects the caller.',
         operationId: 'getPublicMember',
         parameters: [
           {
@@ -491,7 +491,7 @@ export const openApiDocument = {
       get: {
         tags: ['discovery'],
         summary:
-          'Search active, visible Member profiles only. Recommended profile completeness order is the default.',
+          'Search active, visible Member profiles only. Recommended profile completeness order is the default. Optional Bearer auth: each card\'s isFavorite reflects the caller.',
         operationId: 'discoverMembers',
         parameters: [
           { name: 'q', in: 'query', schema: { type: 'string', minLength: 1, maxLength: 80 } },
@@ -1036,10 +1036,72 @@ export const openApiDocument = {
         },
       },
     },
+    '/favorites': {
+      get: {
+        tags: ['favorites'],
+        summary:
+          'The logged-in user\'s complete favourites list — members and published guides in one response, newest first.',
+        operationId: 'listFavorites',
+        security: [{ bearerAuth: [] }],
+        responses: {
+          '200': {
+            description:
+              'favorites: [{ id, type (member|guide), firstName, lastName, username, profileImage, coverImage, headline (guides), location { country, state, city } }]',
+          },
+          '401': { description: 'Missing or invalid access token' },
+        },
+      },
+    },
+    '/favorites/{userId}': {
+      get: {
+        tags: ['favorites'],
+        summary: 'Whether the logged-in user already favourites this member or guide.',
+        operationId: 'getFavoriteStatus',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'userId', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } },
+        ],
+        responses: {
+          '200': { description: '{ isFavorite }' },
+          '400': { description: 'Invalid user id' },
+          '401': { description: 'Missing or invalid access token' },
+        },
+      },
+      put: {
+        tags: ['favorites'],
+        summary:
+          'Add a member or published guide to favourites. Idempotent — repeating PUT keeps a single row.',
+        operationId: 'addFavorite',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'userId', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } },
+        ],
+        responses: {
+          '200': { description: '{ isFavorite: true, type: member|guide }' },
+          '400': { description: 'Invalid user id or self-favourite attempt' },
+          '401': { description: 'Missing or invalid access token' },
+          '404': { description: 'Target user not found or not publicly visible' },
+        },
+      },
+      delete: {
+        tags: ['favorites'],
+        summary: 'Remove a member or guide from favourites. Idempotent.',
+        operationId: 'removeFavorite',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'userId', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } },
+        ],
+        responses: {
+          '200': { description: '{ isFavorite: false }' },
+          '400': { description: 'Invalid user id' },
+          '401': { description: 'Missing or invalid access token' },
+        },
+      },
+    },
     '/guides': {
       get: {
         tags: ['guides'],
-        summary: 'Public guide directory — published profiles only',
+        summary: 'Public guide directory — published profiles only. Optional Bearer auth: isFavorite reflects the caller.',
         operationId: 'listGuides',
         parameters: [
           { name: 'q', in: 'query', schema: { type: 'string', maxLength: 80 }, description: 'Name, city or country search' },
@@ -1065,7 +1127,7 @@ export const openApiDocument = {
     '/guides/{id}': {
       get: {
         tags: ['guides'],
-        summary: 'Public guide detail — published only',
+        summary: 'Public guide detail — published only. Optional Bearer auth: isFavorite reflects the caller.',
         operationId: 'getGuide',
         parameters: [
           { name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } },

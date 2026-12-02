@@ -57,12 +57,13 @@ export const guideProfileController = {
         sort: q.sort,
       },
       { page: q.page, pageSize: q.limit },
+      req.user?.id,
     );
     sendSuccess(req, res, result);
   },
 
   async getPublicById(req: Request, res: Response) {
     const { id } = params<{ id: number }>(res);
-    sendSuccess(req, res, await guideProfileService.getPublicById(id));
+    sendSuccess(req, res, await guideProfileService.getPublicById(id, req.user?.id));
   },
 };

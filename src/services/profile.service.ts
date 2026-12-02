@@ -30,6 +30,8 @@ import { validateImageUpload } from '../integrations/storage/image-validation.js
 import { keyFromStoredUrl } from '../integrations/storage/local-disk-storage.js';
 import { localDiskStorage } from '../integrations/storage/local-disk-storage.js';
 import type { MediaStorage } from '../integrations/storage/media-storage.interface.js';
+import type { FavoriteRepository } from '../repositories/favorite.repository.js';
+import { favoriteRepository } from '../repositories/favorite.repository.js';
 import type {
   ProfileRepository,
   ProfileUserRow,
@@ -42,6 +44,7 @@ export interface ProfileServiceDeps {
   profiles: ProfileRepository;
   reference: ReferenceRepository;
   storage: MediaStorage;
+  favorites: FavoriteRepository;
 }
 
 /** Optional image files carried by a multipart PUT /users/me/profile. */
@@ -157,7 +160,12 @@ function traitTokens(traits: string[]): string[] {
 const NULLABLE_NUMBER = ['raceId', 'religionId', 'heightId', 'educationId'] as const;
 
 export function createProfileService(deps: ProfileServiceDeps) {
-  const { profiles, reference, storage } = deps;
+  const { profiles, reference, storage, favorites } = deps;
+
+  /** ids the viewer already favourited — empty set for anonymous requests. */
+  async function favoriteSet(viewerId: number | undefined, ids: number[]) {
+    return viewerId ? new Set(await favorites.findIdsByOwner(viewerId, ids)) : new Set<number>();
+  }
 
   async function assembleProfile(userId: number): Promise<MemberProfile> {
     const row = await profiles.findProfileRow(userId);
@@ -545,7 +553,10 @@ export function createProfileService(deps: ProfileServiceDeps) {
      * age only, zip and timezone omitted). 404 when the row is missing or
      * not a publicly visible member.
      */
-    async getPublicMember(userId: number): Promise<{ member: PublicMemberProfile }> {
+    async getPublicMember(
+      userId: number,
+      viewerId?: number,
+    ): Promise<{ member: PublicMemberProfile }> {
       const row = await profiles.findPublicMemberRow(userId);
       if (!row) throw AppError.notFound('Member not found');
       const profile = await buildProfile(row, userId);
@@ -571,13 +582,18 @@ export function createProfileService(deps: ProfileServiceDeps) {
           },
           visitedCountries: profile.visitedCountries,
           visitingCountries: profile.visitingCountries,
+          isFavorite: viewerId ? await favorites.exists(viewerId, userId) : false,
         },
       };
     },
 
     /** Public homepage list — newest active members (guides/admins excluded). */
-    async newestMembers(limit: number) {
+    async newestMembers(limit: number, viewerId?: number) {
       const rows = await profiles.findNewestMembers(limit);
+      const favIds = await favoriteSet(
+        viewerId,
+        rows.map((r) => Number(r.use_id)),
+      );
       const members: MemberListItem[] = rows.map((r) => ({
         id: Number(r.use_id),
         username: r.username || null,
@@ -590,13 +606,23 @@ export function createProfileService(deps: ProfileServiceDeps) {
           : null,
         profileImage: r.profile_img || null,
         online: Boolean(r.online),
+        isFavorite: favIds.has(Number(r.use_id)),
       }));
       return { members };
     },
 
     /** Public discovery list — active, visible member profiles only. */
-    async discoverMembers(filters: MemberDiscoveryFilters, page: number, limit: number) {
+    async discoverMembers(
+      filters: MemberDiscoveryFilters,
+      page: number,
+      limit: number,
+      viewerId?: number,
+    ) {
       const result = await profiles.findDiscoveryPage(filters, page, limit);
+      const favIds = await favoriteSet(
+        viewerId,
+        result.items.map((r) => Number(r.use_id)),
+      );
       const members: MemberDiscoveryCard[] = result.items.map((row) => ({
         id: Number(row.use_id),
         firstName: row.fname,
@@ -620,6 +646,7 @@ export function createProfileService(deps: ProfileServiceDeps) {
         lookingToMeet: mapLookingToMeet(row.looking_to_meet).lookingToMeet,
         maritalStatus: maritalStatusValue(row.marital_status) as MemberDiscoveryCard['maritalStatus'],
         traits: mapTraits(row.other),
+        isFavorite: favIds.has(Number(row.use_id)),
       }));
 
       return {
@@ -639,4 +666,5 @@ export const profileService = createProfileService({
   profiles: profileRepository,
   reference: referenceRepository,
   storage: localDiskStorage,
+  favorites: favoriteRepository,
 });

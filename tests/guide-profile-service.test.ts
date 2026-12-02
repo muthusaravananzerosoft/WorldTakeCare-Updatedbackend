@@ -79,6 +79,14 @@ function makeDeps(): GuideProfileServiceDeps {
       delete: vi.fn(async () => undefined),
       getUrl: vi.fn((key) => `/uploads/${key}`),
     },
+    favorites: {
+      findTarget: vi.fn(async () => null),
+      exists: vi.fn(async () => false),
+      add: vi.fn(async () => undefined),
+      remove: vi.fn(async () => false),
+      findCardsByOwner: vi.fn(async () => []),
+      findIdsByOwner: vi.fn(async () => []),
+    },
   };
 }
 
@@ -250,6 +258,7 @@ describe('guideProfileService.listPublic / getPublicById', () => {
       verificationStatus: 'unverified',
       rating: null,
       reviewCount: 0,
+      isFavorite: false,
       bio: 'bio',
       guidingAreas: ['Ubud'],
       certificationTitle: 'Cert',
