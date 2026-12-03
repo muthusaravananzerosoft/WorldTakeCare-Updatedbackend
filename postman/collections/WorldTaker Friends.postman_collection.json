@@ -1,0 +1,36 @@
+{
+  "info": {
+    "name": "WorldTaker Friends",
+    "description": "Friends module — see documentation/friends.md. Set {{baseUrl}} (e.g. http://localhost:4000/api/v1), {{accessToken}} and {{otherUserId}}.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{accessToken}}", "type": "string" }] },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:4000/api/v1" },
+    { "key": "accessToken", "value": "" },
+    { "key": "otherUserId", "value": "2" }
+  ],
+  "item": [
+    { "name": "List friends", "request": { "method": "GET", "url": "{{baseUrl}}/friends?page=1&limit=20" } },
+    { "name": "Online friends", "request": { "method": "GET", "url": "{{baseUrl}}/friends?online=true" } },
+    { "name": "Counts", "request": { "method": "GET", "url": "{{baseUrl}}/friends/counts" } },
+    { "name": "Status with user", "request": { "method": "GET", "url": "{{baseUrl}}/friends/status/{{otherUserId}}" } },
+    { "name": "Mutual friends", "request": { "method": "GET", "url": "{{baseUrl}}/friends/mutual/{{otherUserId}}" } },
+    {
+      "name": "Send request",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{ \"userId\": {{otherUserId}} }" },
+        "url": "{{baseUrl}}/friends/requests"
+      }
+    },
+    { "name": "Incoming requests", "request": { "method": "GET", "url": "{{baseUrl}}/friends/requests/incoming" } },
+    { "name": "Outgoing requests", "request": { "method": "GET", "url": "{{baseUrl}}/friends/requests/outgoing" } },
+    { "name": "Mark requests seen", "request": { "method": "POST", "url": "{{baseUrl}}/friends/requests/seen" } },
+    { "name": "Accept request from user", "request": { "method": "POST", "url": "{{baseUrl}}/friends/requests/{{otherUserId}}/accept" } },
+    { "name": "Decline request from user", "request": { "method": "POST", "url": "{{baseUrl}}/friends/requests/{{otherUserId}}/decline" } },
+    { "name": "Cancel my request", "request": { "method": "DELETE", "url": "{{baseUrl}}/friends/requests/{{otherUserId}}" } },
+    { "name": "Unfriend", "request": { "method": "DELETE", "url": "{{baseUrl}}/friends/{{otherUserId}}" } }
+  ]
+}

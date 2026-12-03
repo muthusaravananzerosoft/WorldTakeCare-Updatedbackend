@@ -16,13 +16,13 @@ export interface RelationshipServiceDeps {
 const DENIAL_MESSAGES: Record<InteractionDenial, string> = {
   self: 'You cannot chat with yourself',
   user_not_found: 'User not found',
-  not_connected: 'You can only chat with members you are connected with',
+  not_connected: 'You can only chat with your friends or connected guides',
   blocked: 'Chat is not available with this member',
 };
 
 /**
- * Single rule for chat + calls: both accounts active, an accepted connection
- * exists (either direction) and nobody blocked the other.
+ * Single rule for chat + calls: both accounts active, an accepted guide
+ * connection OR a friendship exists, and nobody blocked the other.
  */
 export function createRelationshipService({ relationships }: RelationshipServiceDeps) {
   const service = {

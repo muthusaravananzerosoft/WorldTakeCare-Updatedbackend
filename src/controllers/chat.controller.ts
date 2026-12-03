@@ -4,6 +4,7 @@ import { sendSuccess } from '../common/responses/api-response.js';
 import { CHAT_EVENTS } from '../realtime/events.js';
 import { realtimeGateway } from '../realtime/gateway.js';
 import { chatService } from '../services/chat.service.js';
+import { friendService } from '../services/friend.service.js';
 import { relationshipService } from '../services/relationship.service.js';
 
 const body = <T>(res: Response) => res.locals.validated.body as T;
@@ -73,12 +74,10 @@ export const chatController = {
 
   async block(req: Request, res: Response) {
     const { userId } = body<{ userId: number }>(res);
-    sendSuccess(
-      req,
-      res,
-      await relationshipService.block(req.user!.id, userId),
-      HTTP_STATUS.CREATED,
-    );
+    // The repository also removes the friendship + pending friend requests both ways.
+    const result = await relationshipService.block(req.user!.id, userId);
+    await friendService.afterBlock(req.user!.id, userId);
+    sendSuccess(req, res, result, HTTP_STATUS.CREATED);
   },
 
   async unblock(req: Request, res: Response) {

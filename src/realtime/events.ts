@@ -53,6 +53,16 @@ export const PRESENCE_EVENTS = {
   OFFLINE: 'presence:offline',
 } as const;
 
+/** Friends — server → client only (all state changes go through REST /friends). */
+export const FRIEND_EVENTS = {
+  REQUEST: 'friend:request',
+  ACCEPTED: 'friend:accepted',
+  DECLINED: 'friend:declined',
+  CANCELLED: 'friend:cancelled',
+  REMOVED: 'friend:removed',
+  COUNTS: 'friend:counts',
+} as const;
+
 export const SYSTEM_EVENTS = {
   /** Sent once after a successful handshake. */
   READY: 'session:ready',

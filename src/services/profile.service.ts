@@ -30,6 +30,7 @@ import { validateImageUpload } from '../integrations/storage/image-validation.js
 import { keyFromStoredUrl } from '../integrations/storage/local-disk-storage.js';
 import { localDiskStorage } from '../integrations/storage/local-disk-storage.js';
 import type { MediaStorage } from '../integrations/storage/media-storage.interface.js';
+import type { CardFriendStatus } from '../entities/friend.types.js';
 import type { FavoriteRepository } from '../repositories/favorite.repository.js';
 import { favoriteRepository } from '../repositories/favorite.repository.js';
 import type {
@@ -39,12 +40,15 @@ import type {
 import { profileRepository } from '../repositories/profile.repository.js';
 import type { ReferenceRepository } from '../repositories/reference.repository.js';
 import { referenceRepository } from '../repositories/reference.repository.js';
+import { friendService } from './friend.service.js';
 
 export interface ProfileServiceDeps {
   profiles: ProfileRepository;
   reference: ReferenceRepository;
   storage: MediaStorage;
   favorites: FavoriteRepository;
+  /** Friend status for cards; optional so tests/tools can omit it (→ 'none'). */
+  friends?: { cardStatuses(viewerId: number | undefined, ids: number[]): Promise<Map<number, CardFriendStatus>> };
 }
 
 /** Optional image files carried by a multipart PUT /users/me/profile. */
@@ -160,7 +164,13 @@ function traitTokens(traits: string[]): string[] {
 const NULLABLE_NUMBER = ['raceId', 'religionId', 'heightId', 'educationId'] as const;
 
 export function createProfileService(deps: ProfileServiceDeps) {
-  const { profiles, reference, storage, favorites } = deps;
+  const { profiles, reference, storage, favorites, friends } = deps;
+
+  /** Viewer's friend relation per id — empty for guests or when friends is not wired. */
+  async function friendStatuses(viewerId: number | undefined, ids: number[]) {
+    if (!viewerId || !friends || ids.length === 0) return new Map<number, CardFriendStatus>();
+    return friends.cardStatuses(viewerId, ids);
+  }
 
   /** ids the viewer already favourited — empty set for anonymous requests. */
   async function favoriteSet(viewerId: number | undefined, ids: number[]) {
@@ -583,6 +593,7 @@ export function createProfileService(deps: ProfileServiceDeps) {
           visitedCountries: profile.visitedCountries,
           visitingCountries: profile.visitingCountries,
           isFavorite: viewerId ? await favorites.exists(viewerId, userId) : false,
+          friendStatus: (await friendStatuses(viewerId, [userId])).get(userId) ?? 'none',
         },
       };
     },
@@ -623,6 +634,10 @@ export function createProfileService(deps: ProfileServiceDeps) {
         viewerId,
         result.items.map((r) => Number(r.use_id)),
       );
+      const friendMap = await friendStatuses(
+        viewerId,
+        result.items.map((r) => Number(r.use_id)),
+      );
       const members: MemberDiscoveryCard[] = result.items.map((row) => ({
         id: Number(row.use_id),
         firstName: row.fname,
@@ -647,6 +662,7 @@ export function createProfileService(deps: ProfileServiceDeps) {
         maritalStatus: maritalStatusValue(row.marital_status) as MemberDiscoveryCard['maritalStatus'],
         traits: mapTraits(row.other),
         isFavorite: favIds.has(Number(row.use_id)),
+        friendStatus: friendMap.get(Number(row.use_id)) ?? 'none',
       }));
 
       return {
@@ -667,4 +683,5 @@ export const profileService = createProfileService({
   reference: referenceRepository,
   storage: localDiskStorage,
   favorites: favoriteRepository,
+  friends: friendService,
 });

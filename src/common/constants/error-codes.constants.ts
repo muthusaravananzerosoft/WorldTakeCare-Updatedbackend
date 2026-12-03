@@ -28,6 +28,14 @@ export const ERROR_CODES = {
   USER_BUSY: 'USER_BUSY',
   /** Call refused: the callee has no open socket (logged as a missed call). */
   USER_OFFLINE: 'USER_OFFLINE',
+  /** Friend request refused: the pair are already friends. */
+  ALREADY_FRIENDS: 'ALREADY_FRIENDS',
+  /** Friend request refused: a pending request already exists between the pair. */
+  FRIEND_REQUEST_EXISTS: 'FRIEND_REQUEST_EXISTS',
+  /** Friend request refused (block either way, or this account cannot have friends) — neutral on purpose. */
+  FRIEND_REQUEST_NOT_ALLOWED: 'FRIEND_REQUEST_NOT_ALLOWED',
+  /** Friend request refused: declined less than 24h ago; `details.retryAt` says when to retry. */
+  FRIEND_REQUEST_COOLDOWN: 'FRIEND_REQUEST_COOLDOWN',
   NOT_IMPLEMENTED: 'NOT_IMPLEMENTED',
   INTERNAL_ERROR: 'INTERNAL_ERROR',
 } as const;
