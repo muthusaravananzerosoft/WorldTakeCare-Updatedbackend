@@ -317,6 +317,24 @@ export const MODULES = [
     legacyTables: ['guide_profiles'],
   },
   {
+    name: 'guide-bookings',
+    basePath: '/guide-bookings',
+    status: 'implemented',
+    summary:
+      'Member → guide booking requests for a date range; guides accept or decline, members can cancel. Includes party-safe list/detail endpoints.',
+    legacyFiles: [],
+    legacyTables: ['guide_bookings'],
+  },
+  {
+    name: 'guide-reviews',
+    basePath: '/guide-reviews',
+    status: 'implemented',
+    summary:
+      'Booking-qualified member reviews for guides. Public guide review lists, author-owned update/delete, and aggregate guide ratings.',
+    legacyFiles: [],
+    legacyTables: ['guide_reviews'],
+  },
+  {
     name: 'reference-data',
     basePath: '/reference',
     status: 'implemented',
