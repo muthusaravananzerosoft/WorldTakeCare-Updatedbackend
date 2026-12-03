@@ -36,6 +36,8 @@ export const ERROR_CODES = {
   FRIEND_REQUEST_NOT_ALLOWED: 'FRIEND_REQUEST_NOT_ALLOWED',
   /** Friend request refused: declined less than 24h ago; `details.retryAt` says when to retry. */
   FRIEND_REQUEST_COOLDOWN: 'FRIEND_REQUEST_COOLDOWN',
+  /** Post report refused: this user already reported the post. */
+  ALREADY_REPORTED: 'ALREADY_REPORTED',
   NOT_IMPLEMENTED: 'NOT_IMPLEMENTED',
   INTERNAL_ERROR: 'INTERNAL_ERROR',
 } as const;

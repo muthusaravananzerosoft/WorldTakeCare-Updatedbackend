@@ -1,13 +1,28 @@
-import { USER_ROLES, type UserRole } from '../common/constants/auth.constants.js';
+import { randomUUID } from 'node:crypto';
+import { USER_ROLES } from '../common/constants/auth.constants.js';
+import { ERROR_CODES } from '../common/constants/error-codes.constants.js';
+import { HTTP_STATUS } from '../common/constants/http-status.constants.js';
 import { AppError } from '../common/errors/app-error.js';
 import type {
   CommentRecord,
   CommentResult,
-  CreatePostInput,
+  CommentSort,
+  CreatePostRequest,
+  PostListFilters,
   PostRecord,
   PostResult,
+  PostViewer,
+  ReportReason,
+  ReportStatus,
   UpdatePostInput,
 } from '../entities/post.types.js';
+import { POST_LIMITS } from '../entities/post.types.js';
+import type { RealtimeNotifier } from '../entities/realtime.types.js';
+import { localDiskStorage } from '../integrations/storage/local-disk-storage.js';
+import type { MediaStorage } from '../integrations/storage/media-storage.interface.js';
+import type { AuthUser } from '../middleware/auth.middleware.js';
+import { POST_EVENTS } from '../realtime/events.js';
+import { realtimeGateway } from '../realtime/gateway.js';
 import type { Page, PageRequest } from '../repositories/repository.interface.js';
 import {
   commentRepository,
@@ -19,19 +34,130 @@ import {
 export interface PostServiceDeps {
   posts: PostRepository;
   comments: CommentRepository;
+  storage?: MediaStorage;
+  notifier?: RealtimeNotifier;
+  now?: () => Date;
+  /** Replies embedded under each top-level comment in the comments list. */
+  replyPreviewCount?: number;
 }
+
+type Requester = Pick<AuthUser, 'id' | 'role'>;
 
 /** Average adult reading speed used for the auto reading-time estimate. */
 const WORDS_PER_MINUTE = 200;
 
-function readingTimeMinutes(text: string): number {
+export function readingTimeMinutes(text: string): number {
   const words = text.trim().split(/\s+/).filter(Boolean).length;
   return Math.max(1, Math.ceil(words / WORDS_PER_MINUTE));
 }
 
-function toPostResult(r: PostRecord): PostResult {
-  return {
+export const DELETED_COMMENT_TEXT = 'This comment was deleted.';
+export const POST_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+export const POST_IMAGE_MIME_TYPES = [
+  'image/jpeg',
+  'image/png',
+  'image/gif',
+  'image/webp',
+] as const;
+
+/** Real image signatures — the declared MIME/extension is never trusted. */
+const POST_IMAGE_MAGIC: { mime: string; ext: string; test: (b: Buffer) => boolean }[] = [
+  {
+    mime: 'image/jpeg',
+    ext: 'jpg',
+    test: (b) => b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff,
+  },
+  {
+    mime: 'image/png',
+    ext: 'png',
+    test: (b) =>
+      b.length > 8 && b.readUInt32BE(0) === 0x89504e47 && b.readUInt32BE(4) === 0x0d0a1a0a,
+  },
+  {
+    mime: 'image/gif',
+    ext: 'gif',
+    test: (b) => b.length > 6 && ['GIF87a', 'GIF89a'].includes(b.toString('ascii', 0, 6)),
+  },
+  {
+    mime: 'image/webp',
+    ext: 'webp',
+    test: (b) =>
+      b.length > 12 &&
+      b.toString('ascii', 0, 4) === 'RIFF' &&
+      b.toString('ascii', 8, 12) === 'WEBP',
+  },
+];
+
+/** Validates a post image (JPG/PNG/GIF/WebP ≤ 5 MB) by content signature. */
+export function validatePostImage(file: Express.Multer.File): { mime: string; ext: string } {
+  if (file.size > POST_IMAGE_MAX_BYTES || file.buffer.length > POST_IMAGE_MAX_BYTES) {
+    throw new AppError(
+      HTTP_STATUS.PAYLOAD_TOO_LARGE,
+      ERROR_CODES.PAYLOAD_TOO_LARGE,
+      'Image must be 5 MB or smaller',
+    );
+  }
+  const type = POST_IMAGE_MAGIC.find((m) => m.mime === file.mimetype && m.test(file.buffer));
+  if (!type) {
+    throw new AppError(
+      HTTP_STATUS.UNSUPPORTED_MEDIA_TYPE,
+      ERROR_CODES.UNSUPPORTED_FILE_TYPE,
+      'File content is not a valid JPG, PNG, GIF or WebP image',
+    );
+  }
+  return { mime: type.mime, ext: type.ext };
+}
+
+const pageMeta = (p: Page<unknown>) => ({
+  page: p.page,
+  limit: p.pageSize,
+  total: p.totalItems,
+  totalPages: Math.ceil(p.totalItems / p.pageSize),
+});
+
+export const viewerOf = (user: Requester | null | undefined): PostViewer => ({
+  id: user?.id ?? null,
+  isAdmin: user?.role === USER_ROLES.ADMIN,
+});
+
+const notFoundPost = () => AppError.notFound('Post not found');
+const notFoundComment = () => AppError.notFound('Comment not found');
+
+export function createPostService(deps: PostServiceDeps) {
+  const { posts, comments } = deps;
+  const storage = deps.storage ?? localDiskStorage;
+  const notifier = deps.notifier ?? realtimeGateway;
+  const now = deps.now ?? (() => new Date());
+  const previewCount = deps.replyPreviewCount ?? 3;
+
+  const canModify = (ownerId: number, requester: Requester) =>
+    requester.id === ownerId || requester.role === USER_ROLES.ADMIN;
+
+  /** Never let a realtime hiccup fail a committed write. */
+  const push = (userId: number, event: string, payload: unknown) => {
+    try {
+      notifier.toUser(userId, event, payload);
+    } catch {
+      // best effort
+    }
+  };
+
+  const pushCounts = async (ownerId: number, postId: number) => {
+    try {
+      const [likeCount, commentCount] = await Promise.all([
+        posts.likeCount(postId),
+        posts.commentCount(postId),
+      ]);
+      push(ownerId, POST_EVENTS.COUNTS, { postId, likeCount, commentCount });
+    } catch {
+      // best effort
+    }
+  };
+
+  const toPostResult = (r: PostRecord, viewer: PostViewer): PostResult => ({
     id: r.id,
+    type: r.type,
+    visibility: r.visibility,
     title: r.title,
     description: r.description,
     imageUrl: r.imageUrl,
@@ -39,114 +165,413 @@ function toPostResult(r: PostRecord): PostResult {
     publishedDate: r.publishedDate,
     createdAt: r.createdAt,
     updatedAt: r.updatedAt,
-    author: { id: r.userId, firstName: r.authorFirstName, lastName: r.authorLastName },
+    author: r.author,
     commentCount: r.commentCount,
-  };
-}
+    likeCount: r.likeCount,
+    isLiked: r.isLiked,
+    isSaved: r.isSaved,
+    isOwner: viewer.id === r.userId,
+  });
 
-function toCommentResult(r: CommentRecord): CommentResult {
-  return {
-    id: r.id,
-    postId: r.postId,
-    comment: r.comment,
-    createdAt: r.createdAt,
-    updatedAt: r.updatedAt,
-    author: { id: r.userId, firstName: r.authorFirstName, lastName: r.authorLastName },
-  };
-}
+  const toCommentResult = (r: CommentRecord): CommentResult =>
+    r.isDeleted
+      ? {
+          id: r.id,
+          postId: r.postId,
+          parentId: r.parentId,
+          comment: DELETED_COMMENT_TEXT,
+          isDeleted: true,
+          createdAt: r.createdAt,
+          updatedAt: r.updatedAt,
+          author: null,
+          likeCount: 0,
+          isLiked: false,
+          replyCount: r.replyCount,
+        }
+      : {
+          id: r.id,
+          postId: r.postId,
+          parentId: r.parentId,
+          comment: r.comment,
+          isDeleted: false,
+          createdAt: r.createdAt,
+          updatedAt: r.updatedAt,
+          author: r.author,
+          likeCount: r.likeCount,
+          isLiked: r.isLiked,
+          replyCount: r.replyCount,
+        };
 
-function page<TIn, TOut>(p: Page<TIn>, map: (x: TIn) => TOut, key: string) {
-  return {
-    [key]: p.items.map(map),
-    page: p.page,
-    limit: p.pageSize,
-    total: p.totalItems,
-    totalPages: Math.ceil(p.totalItems / p.pageSize),
-  };
-}
-
-export function createPostService(deps: PostServiceDeps) {
-  const { posts, comments } = deps;
-
-  const canModify = (ownerId: number, requester: { id: number; role: UserRole }) =>
-    requester.id === ownerId || requester.role === USER_ROLES.ADMIN;
-
-  async function requirePost(id: number): Promise<PostRecord> {
-    const post = await posts.findById(id);
-    if (!post) throw AppError.notFound('Post not found');
+  async function requireVisible(id: number, viewer: PostViewer): Promise<PostRecord> {
+    const post = await posts.findVisible(id, viewer);
+    if (!post) throw notFoundPost();
     return post;
   }
 
-  async function requireOwnedPost(id: number, requester: { id: number; role: UserRole }) {
-    const post = await requirePost(id);
-    if (!canModify(post.userId, requester)) throw AppError.notFound('Post not found');
-    return post;
+  async function requireOwned(id: number, requester: Requester) {
+    const core = await posts.findCore(id);
+    if (!core || !canModify(core.userId, requester)) throw notFoundPost();
+    return core;
   }
 
+  async function freshPost(id: number, viewer: PostViewer): Promise<PostResult> {
+    return toPostResult(await requireVisible(id, viewer), viewer);
+  }
+
+  /** Comment on this post that the viewer may see (not soft-deleted). */
+  async function requireComment(postId: number, commentId: number, viewer: PostViewer) {
+    const c = await comments.findVisible(commentId, viewer);
+    if (!c || c.postId !== postId || c.isDeleted) throw notFoundComment();
+    return c;
+  }
+
+  /** Deletes a file we stored; foreign / legacy URLs are left alone. */
+  async function deleteStoredImage(url: string | null) {
+    if (!url || !url.startsWith(storage.getUrl(''))) return;
+    try {
+      await storage.delete(url.slice(storage.getUrl('').length));
+    } catch {
+      // best effort
+    }
+  }
+
+  async function storeImage(
+    postId: number,
+    file: Express.Multer.File,
+    type: { mime: string; ext: string },
+  ) {
+    const stored = await storage.put(
+      `post-images/${postId}/${randomUUID()}.${type.ext}`,
+      file.buffer,
+      type.mime,
+    );
+    return stored.url;
+  }
+
+  const today = () => now().toISOString().slice(0, 10);
+
   return {
-    async create(userId: number, input: CreatePostInput): Promise<PostResult> {
-      const record = await posts.create(userId, input, readingTimeMinutes(input.description));
-      return toPostResult(record);
+    async create(
+      requester: Requester,
+      input: CreatePostRequest,
+      file?: Express.Multer.File,
+    ): Promise<PostResult> {
+      const imageType = file ? validatePostImage(file) : null;
+      const title = input.title ?? null;
+      if (input.type === 'story' && !title)
+        throw AppError.badRequest('A story needs a title', { field: 'title' });
+      const id = await posts.create(requester.id, {
+        type: input.type,
+        visibility: input.visibility,
+        title,
+        description: input.description,
+        publishedDate: input.publishedDate ?? today(),
+        readingTimeMin: readingTimeMinutes(input.description),
+        imageUrl: null,
+      });
+      if (file && imageType) {
+        try {
+          await posts.setImage(id, await storeImage(id, file, imageType));
+        } catch (error) {
+          await posts.delete(id);
+          throw error;
+        }
+      }
+      return freshPost(id, viewerOf(requester));
     },
 
-    async list(request: PageRequest) {
-      return page(await posts.findPage(request), toPostResult, 'posts');
+    async list(
+      requester: Requester | null | undefined,
+      filters: Omit<PostListFilters, 'savedBy'>,
+      request: PageRequest,
+    ) {
+      const viewer = viewerOf(requester);
+      if (filters.feed === 'friends' && viewer.id === null) throw AppError.unauthorized();
+      const result = await posts.findPage(viewer, filters, request);
+      return { posts: result.items.map((p) => toPostResult(p, viewer)), ...pageMeta(result) };
     },
 
-    async getById(id: number): Promise<PostResult> {
-      return toPostResult(await requirePost(id));
+    async listSaved(requester: Requester, request: PageRequest) {
+      // Saved list follows the normal visibility rules for the saver (a post
+      // that became private / blocked drops out) — admins see only their own saves too.
+      const viewer: PostViewer = { id: requester.id, isAdmin: false };
+      const result = await posts.findPage(viewer, { savedBy: requester.id }, request);
+      return { posts: result.items.map((p) => toPostResult(p, viewer)), ...pageMeta(result) };
     },
 
-    async update(id: number, requester: { id: number; role: UserRole }, input: UpdatePostInput) {
-      await requireOwnedPost(id, requester);
-      const updated = await posts.update(
-        id,
-        input,
-        input.description !== undefined ? readingTimeMinutes(input.description) : undefined,
-      );
-      if (!updated) throw AppError.notFound('Post not found');
-      return toPostResult(updated);
+    async getById(id: number, requester?: Requester | null): Promise<PostResult> {
+      return freshPost(id, viewerOf(requester));
     },
 
-    async delete(id: number, requester: { id: number; role: UserRole }): Promise<void> {
-      await requireOwnedPost(id, requester);
+    async update(id: number, requester: Requester, input: UpdatePostInput): Promise<PostResult> {
+      const core = await requireOwned(id, requester);
+      if (core.type === 'story' && input.title === null) {
+        throw AppError.badRequest('A story needs a title', { field: 'title' });
+      }
+      if (
+        core.type === 'status' &&
+        input.description !== undefined &&
+        input.description.length > POST_LIMITS.statusDescriptionMax
+      ) {
+        throw AppError.badRequest(
+          `A status can be at most ${POST_LIMITS.statusDescriptionMax} characters`,
+          { field: 'description' },
+        );
+      }
+      const { imageUrl, ...fields } = input;
+      await posts.update(id, {
+        ...fields,
+        ...(input.description !== undefined
+          ? { readingTimeMin: readingTimeMinutes(input.description) }
+          : {}),
+      });
+      if (imageUrl === null && core.imageUrl) {
+        await posts.setImage(id, null);
+        await deleteStoredImage(core.imageUrl);
+      }
+      return freshPost(id, viewerOf(requester));
+    },
+
+    async delete(id: number, requester: Requester): Promise<void> {
+      const core = await requireOwned(id, requester);
       await posts.delete(id);
+      await deleteStoredImage(core.imageUrl);
     },
 
-    async addComment(postId: number, userId: number, comment: string): Promise<CommentResult> {
-      await requirePost(postId);
-      return toCommentResult(await comments.create(postId, userId, comment));
+    async setImage(
+      id: number,
+      requester: Requester,
+      file: Express.Multer.File | undefined,
+    ): Promise<PostResult> {
+      if (!file) throw AppError.badRequest('An image file is required (multipart field "image")');
+      const core = await requireOwned(id, requester);
+      const type = validatePostImage(file);
+      const url = await storeImage(id, file, type);
+      await posts.setImage(id, url);
+      await deleteStoredImage(core.imageUrl);
+      return freshPost(id, viewerOf(requester));
     },
 
-    async listComments(postId: number, request: PageRequest) {
-      await requirePost(postId);
-      return page(await comments.findPageByPost(postId, request), toCommentResult, 'comments');
+    async removeImage(id: number, requester: Requester): Promise<PostResult> {
+      const core = await requireOwned(id, requester);
+      if (core.imageUrl) {
+        await posts.setImage(id, null);
+        await deleteStoredImage(core.imageUrl);
+      }
+      return freshPost(id, viewerOf(requester));
+    },
+
+    async like(id: number, requester: Requester) {
+      const post = await requireVisible(id, viewerOf(requester));
+      const added = await posts.like(id, requester.id);
+      const likeCount = await posts.likeCount(id);
+      if (added && post.userId !== requester.id) {
+        const liker = await posts.findAuthor(requester.id);
+        push(post.userId, POST_EVENTS.LIKED, { postId: id, user: liker, likeCount });
+        await pushCounts(post.userId, id);
+      }
+      return { isLiked: true, likeCount };
+    },
+
+    async unlike(id: number, requester: Requester) {
+      const post = await requireVisible(id, viewerOf(requester));
+      const removed = await posts.unlike(id, requester.id);
+      const likeCount = await posts.likeCount(id);
+      if (removed && post.userId !== requester.id) await pushCounts(post.userId, id);
+      return { isLiked: false, likeCount };
+    },
+
+    async save(id: number, requester: Requester) {
+      await requireVisible(id, viewerOf(requester));
+      await posts.save(id, requester.id);
+      return { isSaved: true };
+    },
+
+    async unsave(id: number, requester: Requester) {
+      // Un-saving never needs visibility — let people clean up posts they can no longer see.
+      const core = await posts.findCore(id);
+      if (!core) throw notFoundPost();
+      await posts.unsave(id, requester.id);
+      return { isSaved: false };
+    },
+
+    async report(
+      id: number,
+      requester: Requester,
+      input: { reason: ReportReason; note?: string | null | undefined },
+    ) {
+      const post = await requireVisible(id, viewerOf(requester));
+      if (post.userId === requester.id)
+        throw AppError.badRequest('You cannot report your own post');
+      const reportId = await posts.report(id, requester.id, input.reason, input.note ?? null);
+      if (reportId === null) {
+        throw new AppError(
+          HTTP_STATUS.CONFLICT,
+          ERROR_CODES.ALREADY_REPORTED,
+          'You have already reported this post',
+        );
+      }
+      return {
+        id: reportId,
+        postId: id,
+        reason: input.reason,
+        note: input.note ?? null,
+        status: 'open' as const,
+      };
+    },
+
+    async listReports(status: ReportStatus | undefined, request: PageRequest) {
+      const result = await posts.listReports(status, request);
+      return { reports: result.items, ...pageMeta(result) };
+    },
+
+    async updateReportStatus(reportId: number, status: ReportStatus, admin: Requester) {
+      const report = await posts.setReportStatus(reportId, status, admin.id);
+      if (!report) throw AppError.notFound('Report not found');
+      return report;
+    },
+
+    async addComment(
+      postId: number,
+      requester: Requester,
+      comment: string,
+      parentId?: number | null,
+    ): Promise<CommentResult> {
+      const viewer = viewerOf(requester);
+      const post = await requireVisible(postId, viewer);
+      let topId: number | null = null;
+      let target: CommentRecord | null = null;
+      if (parentId) {
+        target = await requireComment(postId, parentId, viewer);
+        // One level only: a reply to a reply attaches to its top-level parent.
+        topId = target.parentId ?? target.id;
+        if (target.parentId !== null) await requireComment(postId, target.parentId, viewer);
+      }
+      const id = await comments.create(postId, requester.id, comment, topId);
+      const created = await comments.findById(id);
+      if (!created) throw notFoundComment();
+      const result = toCommentResult(created);
+
+      const targetOwner = target && target.userId !== requester.id ? target.userId : null;
+      if (targetOwner !== null && target) {
+        push(targetOwner, POST_EVENTS.COMMENT_REPLIED, {
+          postId,
+          parentId: topId,
+          inReplyTo: target.id,
+          comment: result,
+        });
+      }
+      if (post.userId !== requester.id && post.userId !== targetOwner) {
+        push(post.userId, POST_EVENTS.COMMENTED, { postId, comment: result });
+      }
+      if (post.userId !== requester.id) await pushCounts(post.userId, postId);
+      return result;
+    },
+
+    async listComments(
+      postId: number,
+      requester: Requester | null | undefined,
+      sort: CommentSort,
+      request: PageRequest,
+    ) {
+      const viewer = viewerOf(requester);
+      await requireVisible(postId, viewer);
+      const result = await comments.findTopLevelPage(postId, viewer, sort, request);
+      const withReplies = result.items.filter((c) => c.replyCount > 0).map((c) => c.id);
+      const previews = await comments.findReplyPreviews(withReplies, viewer, previewCount);
+      const byParent = new Map<number, CommentResult[]>();
+      for (const reply of previews) {
+        const list = byParent.get(reply.parentId ?? 0) ?? [];
+        list.push(toCommentResult(reply));
+        byParent.set(reply.parentId ?? 0, list);
+      }
+      return {
+        comments: result.items.map((c) => ({
+          ...toCommentResult(c),
+          replies: byParent.get(c.id) ?? [],
+        })),
+        ...pageMeta(result),
+      };
+    },
+
+    async listReplies(
+      postId: number,
+      commentId: number,
+      requester: Requester | null | undefined,
+      request: PageRequest,
+    ) {
+      const viewer = viewerOf(requester);
+      await requireVisible(postId, viewer);
+      const parent = await comments.findVisible(commentId, viewer);
+      if (!parent || parent.postId !== postId) throw notFoundComment();
+      const topId = parent.parentId ?? parent.id;
+      const result = await comments.findRepliesPage(topId, viewer, request);
+      return { replies: result.items.map(toCommentResult), ...pageMeta(result) };
     },
 
     async updateComment(
       postId: number,
       commentId: number,
-      requester: { id: number; role: UserRole },
+      requester: Requester,
       comment: string,
     ): Promise<CommentResult> {
-      await requirePost(postId);
+      await requireVisible(postId, viewerOf(requester));
       const existing = await comments.findById(commentId);
-      if (!existing || existing.postId !== postId) throw AppError.notFound('Comment not found');
-      if (!canModify(existing.userId, requester)) throw AppError.notFound('Comment not found');
-      const updated = await comments.update(commentId, comment);
-      if (!updated) throw AppError.notFound('Comment not found');
+      if (!existing || existing.postId !== postId || existing.isDeleted) throw notFoundComment();
+      if (!canModify(existing.userId, requester)) throw notFoundComment();
+      await comments.update(commentId, comment);
+      const updated = await comments.findById(commentId);
+      if (!updated) throw notFoundComment();
       return toCommentResult(updated);
     },
 
-    async deleteComment(
-      postId: number,
-      commentId: number,
-      requester: { id: number; role: UserRole },
-    ): Promise<void> {
+    /**
+     * Delete rule: a top-level comment that still has replies is soft-deleted
+     * (text blanked, shown as "This comment was deleted.", replies kept);
+     * otherwise it is removed. Deleting the last reply of a soft-deleted
+     * parent removes the parent too.
+     */
+    async deleteComment(postId: number, commentId: number, requester: Requester): Promise<void> {
       const existing = await comments.findById(commentId);
-      if (!existing || existing.postId !== postId) throw AppError.notFound('Comment not found');
-      if (!canModify(existing.userId, requester)) throw AppError.notFound('Comment not found');
-      await comments.delete(commentId);
+      if (!existing || existing.postId !== postId || existing.isDeleted) throw notFoundComment();
+      if (!canModify(existing.userId, requester)) throw notFoundComment();
+      if (existing.parentId === null) {
+        if ((await comments.replyCount(existing.id)) > 0) await comments.softDelete(existing.id);
+        else await comments.delete(existing.id);
+      } else {
+        await comments.delete(existing.id);
+        const parent = await comments.findById(existing.parentId);
+        if (parent?.isDeleted && (await comments.replyCount(parent.id)) === 0)
+          await comments.delete(parent.id);
+      }
+      const core = await posts.findCore(postId);
+      if (core) await pushCounts(core.userId, postId);
+    },
+
+    async likeComment(postId: number, commentId: number, requester: Requester) {
+      const viewer = viewerOf(requester);
+      await requireVisible(postId, viewer);
+      const target = await requireComment(postId, commentId, viewer);
+      const added = await comments.like(commentId, requester.id);
+      const likeCount = await comments.likeCount(commentId);
+      if (added && target.userId !== requester.id) {
+        const liker = await posts.findAuthor(requester.id);
+        push(target.userId, POST_EVENTS.COMMENT_LIKED, {
+          postId,
+          commentId,
+          user: liker,
+          likeCount,
+        });
+      }
+      return { isLiked: true, likeCount };
+    },
+
+    async unlikeComment(postId: number, commentId: number, requester: Requester) {
+      const viewer = viewerOf(requester);
+      await requireVisible(postId, viewer);
+      await requireComment(postId, commentId, viewer);
+      await comments.unlike(commentId, requester.id);
+      return { isLiked: false, likeCount: await comments.likeCount(commentId) };
     },
   };
 }

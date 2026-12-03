@@ -260,7 +260,8 @@ export const MODULES = [
     name: 'posts',
     basePath: '/posts',
     status: 'implemented',
-    summary: 'Travel posts with one image + comments. Owner-or-admin edit/delete; auto reading-time.',
+    summary:
+      'Stories + statuses with public/friends/private visibility, one uploaded image, likes, saves, reports and one-level comment replies. Owner-or-admin edit/delete; auto reading-time.',
     legacyFiles: ['user-posts1.php', 'user-posts-add.php', 'user-posts-details.php'],
     legacyTables: ['user_posts', 'user_posts_comments', 'posts', 'post_comments'],
   },

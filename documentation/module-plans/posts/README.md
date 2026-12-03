@@ -1,48 +1,64 @@
 # Posts — travel posts + comments
 
-Status: **implemented** (v1)
+Status: **implemented** (v2 — 2026-12-03). Full API contract for the web/mobile
+apps: [`documentation/posts.md`](../../posts.md).
 
 ## Purpose
 
-The travel feed: members publish travel posts (title, description, one
-image, published date) and other members comment. Reading is public;
-writing requires a Bearer token.
+The travel feed. Members publish **stories** (title, long text, published
+date, reading time) and short **statuses** (text only, optional title), each
+with one optional uploaded image and a visibility (`public` / `friends` /
+`private`). Others like, comment (one level of replies), save and report.
 
-## Endpoints
+## Endpoints (all under `/api/v1/posts`)
 
-| Method | Path                                  | Auth     | Description              |
-| ------ | ------------------------------------- | -------- | ------------------------ |
-| GET    | `/api/v1/posts?page=&limit=`          | public   | Paginated post feed      |
-| POST   | `/api/v1/posts`                       | required | Create a post            |
-| GET    | `/api/v1/posts/:id`                   | public   | Post detail              |
-| PATCH  | `/api/v1/posts/:id`                   | owner/admin | Update post           |
-| DELETE | `/api/v1/posts/:id`                   | owner/admin | Delete post           |
-| GET    | `/api/v1/posts/:id/comments`          | public   | Paginated comments       |
-| POST   | `/api/v1/posts/:id/comments`          | required | Add comment              |
-| PATCH  | `/api/v1/posts/:id/comments/:cid`     | owner/admin | Edit comment          |
-| DELETE | `/api/v1/posts/:id/comments/:cid`     | owner/admin | Delete comment        |
+| Method | Path                                   | Auth        | Description                                  |
+| ------ | -------------------------------------- | ----------- | -------------------------------------------- |
+| GET    | `/?page&limit&userId&type&feed`        | optional    | Feed (visibility-filtered)                   |
+| POST   | `/`                                    | required    | Create (JSON or multipart `post` + `image`)  |
+| GET    | `/saved`                               | required    | My saved posts                               |
+| GET    | `/reports?status`                      | admin       | Report queue                                 |
+| PATCH  | `/reports/:reportId`                   | admin       | Set report status                            |
+| GET    | `/:id`                                 | optional    | Post detail                                  |
+| PATCH  | `/:id`                                 | owner/admin | Update (type immutable; `imageUrl: null`)    |
+| DELETE | `/:id`                                 | owner/admin | Delete (+ uploaded image file)               |
+| POST   | `/:id/image`                           | owner/admin | Upload/replace image (multipart `image`)     |
+| DELETE | `/:id/image`                           | owner/admin | Remove image                                 |
+| PUT/DELETE | `/:id/like`                        | required    | Like / unlike → `{ isLiked, likeCount }`     |
+| PUT/DELETE | `/:id/save`                        | required    | Save / un-save → `{ isSaved }`               |
+| POST   | `/:id/report`                          | required    | Report (409 `ALREADY_REPORTED` on repeat)    |
+| GET    | `/:id/comments?sort`                   | optional    | Top-level comments + first 3 replies         |
+| POST   | `/:id/comments`                        | required    | Comment (`parentId` = reply)                 |
+| GET    | `/:id/comments/:cid/replies`           | optional    | Paged replies                                |
+| POST   | `/:id/comments/:cid/replies`           | required    | Reply                                        |
+| PATCH  | `/:id/comments/:cid`                   | owner/admin | Edit comment                                 |
+| DELETE | `/:id/comments/:cid`                   | owner/admin | Delete comment (soft if it has replies)      |
+| PUT/DELETE | `/:id/comments/:cid/like`          | required    | Like / unlike a comment                      |
 
 ## Rules
 
-- User id always comes from the token (`req.user`) — never the body.
-- Non-owner edits/deletes get **404** (existence is not leaked); admins
-  bypass the owner check via `role === 'admin'`.
-- `readingTimeMin` is auto-calculated (~200 words/min, min 1) on create
-  and when `description` is patched.
-- `imageUrl` stores a URL/storage reference only — never binary. When a
-  `MediaStorage` implementation lands, upload routes can store via it and
-  save the returned URL here.
-- `createdAt`/`updatedAt` are ISO timestamps — the frontend renders
-  `Nov 10, 2026` / "6 mins ago" itself.
-- Pagination: `?page=` (≥1) + `?limit=` (1–50, default 10); responses
-  include `total` + `totalPages`.
+- User id always comes from the token — never the body.
+- Visibility is enforced in SQL (`visibleTo()` in `post.repository.ts`):
+  guests → public posts of active authors; members → public + friends'
+  `friends` posts + their own; a block in either direction hides
+  everything; admins see all (moderation). Anything not visible → **404**.
+- Likes, saves, comments and reports need the post to be visible to you.
+- Non-owner edits/deletes → **404**; admins bypass the owner check.
+- Replies are one level deep; a reply to a reply attaches to the top-level
+  comment. Deleting a top-level comment that has replies soft-deletes it.
+- Images: file upload only (JPG/PNG/GIF/WebP ≤ 5 MB, checked by content
+  signature) via the local `MediaStorage`; external `imageUrl` strings are
+  rejected on writes; old uploaded files are deleted on replace/remove.
+- Rate limits: writes 30/min, likes/saves 20/min, reports 5 per 10 min.
+- Realtime (no email): `post:commented`, `post:comment_replied`,
+  `post:liked`, `post:comment_liked`, `post:counts`.
 
 ## Tables
 
-- `posts` — `user_id` → `user.use_id` (CASCADE), title, description,
-  `image_url`, `published_date`, `reading_time_min`.
-- `post_comments` — `post_id` → `posts` (CASCADE) + `user_id` → `user`
-  (CASCADE), comment text.
-- Legacy `user_posts` / `user_posts_comments` left untouched.
+- `posts` (+ `type`, `visibility`, `source`; `title` nullable)
+- `post_comments` (+ `parent_comment_id`, `deleted_at`, `source`)
+- `post_likes`, `comment_likes`, `post_saves`, `post_reports`
+- `legacy_posts_import` — ETL log
 
-Migration: `database/migrations/2026-11-19d_posts.sql`
+Migrations: `2026-11-19d_posts.sql`, `2026-12-03a_posts_v2.sql`.
+Legacy ETL: `npm run posts:migrate-legacy -- --dry-run` (see posts.md).

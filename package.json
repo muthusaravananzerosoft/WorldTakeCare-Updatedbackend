@@ -21,7 +21,9 @@
     "test:watch": "vitest",
     "verify": "npm run typecheck && npm run lint && npm run test && npm run build",
     "friends:migrate-legacy": "tsx src/scripts/migrate-legacy-friends.ts",
-    "friends:migrate-legacy:dist": "node dist/scripts/migrate-legacy-friends.js"
+    "friends:migrate-legacy:dist": "node dist/scripts/migrate-legacy-friends.js",
+    "posts:migrate-legacy": "tsx src/scripts/migrate-legacy-posts.ts",
+    "posts:migrate-legacy:dist": "node dist/scripts/migrate-legacy-posts.js"
   },
   "dependencies": {
     "@node-rs/argon2": "^2.2.2",

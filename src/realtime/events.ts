@@ -63,6 +63,15 @@ export const FRIEND_EVENTS = {
   COUNTS: 'friend:counts',
 } as const;
 
+/** Posts — server → client only (documentation/posts.md). */
+export const POST_EVENTS = {
+  COMMENTED: 'post:commented',
+  COMMENT_REPLIED: 'post:comment_replied',
+  LIKED: 'post:liked',
+  COMMENT_LIKED: 'post:comment_liked',
+  COUNTS: 'post:counts',
+} as const;
+
 export const SYSTEM_EVENTS = {
   /** Sent once after a successful handshake. */
   READY: 'session:ready',
