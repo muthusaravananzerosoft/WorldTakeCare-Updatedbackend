@@ -171,8 +171,9 @@ export const MODULES = [
   {
     name: 'friends',
     basePath: '/friends',
-    status: 'planned',
-    summary: 'Friend requests (send/accept/decline), friend list with online status, unfriend.',
+    status: 'implemented',
+    summary:
+      'Friend requests between any two active members/guides (send, accept, decline, cancel; reverse request auto-accepts; 24h re-send cooldown after a decline), private friend list with live online status, unfriend (both sides), status/mutual count per user, badge counts and seen flag. Realtime friend:* events over Socket.io. Friendships open chat, calls and presence like an accepted guide connection; a block removes the friendship. Tables friendships + friend_requests; legacy friend_request + user.friends CSV copied by npm run friends:migrate-legacy.',
     legacyFiles: [
       'add-friend.php',
       'accept-friend.php',

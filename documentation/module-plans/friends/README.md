@@ -1,22 +1,53 @@
-# friends (planned)
+# friends
 
-## Legacy behaviour to preserve
+Status: **implemented** (v1) — full guide for the web/mobile apps: [`documentation/friends.md`](../../friends.md).
 
-- **Request** (`add-friend.php`): `friend_request(requested_by, requested_to, requested_date)`; re-sending
-  updates the date. Target must be active and not deleted.
-- **Pending requests** shown in the header (`header.inc.php`) and `friends-requests.php`.
-- **Accept** (`accept-friend.php?action=a`): both members get each other's id appended to `user.friends`
-  (comma-separated list); request row deleted. **Decline** = same endpoint without `action=a` → only deletes the request.
-- **Unfriend** (`friends.php?action=delete`): removes the id from the current member's `friends` list.
-- Friend list with online badge; online-friends list feeds the chat widget.
+## Purpose
 
-## Planned endpoints (`/api/v1/friends`)
+Friend requests and symmetric friendships between any two active, non-admin users
+(member ↔ member, member ↔ guide, guide ↔ guide). Independent of member↔guide
+`connections`. A friendship opens chat, calls and presence exactly like an accepted
+guide connection.
 
-`GET /`, `DELETE /:userId`, `GET /requests/incoming`, `GET /requests/outgoing`, `POST /requests/:userId`,
-`POST /requests/:userId/accept`, `POST /requests/:userId/decline`.
+## Endpoints (`/api/v1/friends`, all Bearer-auth)
 
-## Must NOT reproduce
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/` | My friends (`q`, `online`, `page`, `limit`) — owner only |
+| GET | `/counts` | `{ friends, incomingRequests, outgoingRequests, unseenRequests }` |
+| GET | `/status/:userId` | Relation to one user + `mutualFriends` |
+| GET | `/mutual/:userId` | Mutual friends count |
+| DELETE | `/:userId` | Unfriend (both sides, idempotent) |
+| POST | `/requests` | Send `{ userId }` (auto-accepts a reverse pending request) |
+| GET | `/requests/incoming` · `/requests/outgoing` | Pending lists |
+| POST | `/requests/seen` | Clear the unseen badge |
+| POST | `/requests/:userId/accept` · `/decline` | Recipient answers the request FROM `:userId` |
+| DELETE | `/requests/:userId` | Sender cancels the request TO `:userId` |
 
-B-15 friendships stored as a CSV string in `user.friends` → `friendships` junction table; accept handler checks the
-wrong array for the requester (duplicates possible) · B-16 unfriend is one-sided (the other member still lists you) ·
-B-05 state changes via GET links.
+## Rules
+
+- No self requests (400); target must be active and non-admin (404); admins cannot send (403).
+- Block either way → `403 FRIEND_REQUEST_NOT_ALLOWED` (neutral message).
+- Already friends → `409 ALREADY_FRIENDS`; already pending from me → `409 FRIEND_REQUEST_EXISTS`.
+- Pending from them → sending back auto-accepts (200, `autoAccepted: true`).
+- After a decline the same sender waits 24h → `429 FRIEND_REQUEST_COOLDOWN` (`details.retryAt`).
+- Only the recipient accepts/declines, only the sender cancels; anyone else gets 404.
+- Accept is one transaction (request → accepted + friendship insert).
+- `POST /chat/blocks` removes the friendship and cancels pending requests both ways.
+
+## Tables
+
+`friendships(user_low < user_high)`, `friend_requests` (one pending per pair via generated
+`pending_key`), `legacy_friends_import` (ETL log) — `database/migrations/2026-12-02b_friends.sql`.
+
+## Legacy behaviour replaced
+
+- `add-friend.php` / `accept-friend.php` / `friends.php` / `friends-requests.php` /
+  `view/get-friends-request.php` / `view/get-online-friends.php`.
+- Data: `friend_request` (pending) + `user.friends` CSV → copied by `npm run friends:migrate-legacy`
+  (legacy table and column are never modified).
+
+## Fixed legacy bugs
+
+B-15 CSV friendships / duplicates → one row per pair · B-16 one-sided unfriend → both-sided ·
+B-05 state changes via GET → POST/DELETE only · B-03 SQL injection → parameterised queries.

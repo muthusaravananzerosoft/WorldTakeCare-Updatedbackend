@@ -1335,6 +1335,160 @@ export const openApiDocument = {
         responses: { '200': { description: '{ calls, nextCursor }' } },
       },
     },
+    // ---- friends ----
+    '/friends': {
+      get: {
+        tags: ['friends'],
+        summary: 'My friends (private to the owner), A→Z, with live online flag',
+        operationId: 'listFriends',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'q', in: 'query', schema: { type: 'string', maxLength: 100 }, description: 'Name/username contains' },
+          { name: 'online', in: 'query', schema: { type: 'string', enum: ['true', 'false'] } },
+          { name: 'page', in: 'query', schema: { type: 'integer', minimum: 1, default: 1 } },
+          { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 100, default: 20 } },
+        ],
+        responses: {
+          '200': { description: '{ friends: FriendListItem[], page, limit, total, totalPages }' },
+          '401': { description: 'Missing or invalid token' },
+        },
+      },
+    },
+    '/friends/counts': {
+      get: {
+        tags: ['friends'],
+        summary: 'Badge counts',
+        operationId: 'friendCounts',
+        security: [{ bearerAuth: [] }],
+        responses: { '200': { description: '{ friends, incomingRequests, outgoingRequests, unseenRequests }' } },
+      },
+    },
+    '/friends/status/{userId}': {
+      get: {
+        tags: ['friends'],
+        summary: 'My relation to a user (profile button)',
+        operationId: 'friendStatus',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'userId', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
+        responses: {
+          '200': {
+            description:
+              '{ userId, status: none|friends|request_sent|request_received|blocked|unavailable|self, requestId, friendsSince, mutualFriends }',
+          },
+          '404': { description: 'User not found' },
+        },
+      },
+    },
+    '/friends/mutual/{userId}': {
+      get: {
+        tags: ['friends'],
+        summary: 'Mutual friends count with a user',
+        operationId: 'friendMutual',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'userId', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
+        responses: { '200': { description: '{ userId, mutualFriends }' } },
+      },
+    },
+    '/friends/{userId}': {
+      delete: {
+        tags: ['friends'],
+        summary: 'Unfriend (both sides, idempotent)',
+        operationId: 'unfriend',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'userId', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
+        responses: { '200': { description: '{ status: "none", removed }' } },
+      },
+    },
+    '/friends/requests': {
+      post: {
+        tags: ['friends'],
+        summary: 'Send a friend request (auto-accepts when they already asked you)',
+        operationId: 'sendFriendRequest',
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: { type: 'object', required: ['userId'], properties: { userId: { type: 'integer', minimum: 1 } } },
+            },
+          },
+        },
+        responses: {
+          '201': { description: '{ status: "request_sent", autoAccepted: false, request, friend: null }' },
+          '200': { description: '{ status: "friends", autoAccepted: true, request: null, friend }' },
+          '400': { description: 'Self request / validation' },
+          '403': { description: 'FRIEND_REQUEST_NOT_ALLOWED (block either way, or admin account)' },
+          '404': { description: 'User not found' },
+          '409': { description: 'ALREADY_FRIENDS or FRIEND_REQUEST_EXISTS' },
+          '429': { description: 'FRIEND_REQUEST_COOLDOWN — details.retryAt' },
+        },
+      },
+    },
+    '/friends/requests/incoming': {
+      get: {
+        tags: ['friends'],
+        summary: 'Pending requests sent to me (newest first)',
+        operationId: 'incomingFriendRequests',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'page', in: 'query', schema: { type: 'integer', minimum: 1, default: 1 } },
+          { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 100, default: 20 } },
+        ],
+        responses: { '200': { description: '{ requests: [{ id, user, createdAt, seen }], page, limit, total, totalPages }' } },
+      },
+    },
+    '/friends/requests/outgoing': {
+      get: {
+        tags: ['friends'],
+        summary: 'Pending requests I sent (newest first)',
+        operationId: 'outgoingFriendRequests',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'page', in: 'query', schema: { type: 'integer', minimum: 1, default: 1 } },
+          { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 100, default: 20 } },
+        ],
+        responses: { '200': { description: '{ requests: [{ id, user, createdAt, seen }], page, limit, total, totalPages }' } },
+      },
+    },
+    '/friends/requests/seen': {
+      post: {
+        tags: ['friends'],
+        summary: 'Mark all incoming requests as seen (clears the badge)',
+        operationId: 'markFriendRequestsSeen',
+        security: [{ bearerAuth: [] }],
+        responses: { '200': { description: '{ updated }' } },
+      },
+    },
+    '/friends/requests/{userId}/accept': {
+      post: {
+        tags: ['friends'],
+        summary: 'Accept the pending request FROM userId (recipient only)',
+        operationId: 'acceptFriendRequest',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'userId', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
+        responses: { '200': { description: '{ status: "friends", friend }' }, '404': { description: 'No pending request' } },
+      },
+    },
+    '/friends/requests/{userId}/decline': {
+      post: {
+        tags: ['friends'],
+        summary: 'Decline the pending request FROM userId (recipient only)',
+        operationId: 'declineFriendRequest',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'userId', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
+        responses: { '200': { description: '{ status: "none", requestId }' }, '404': { description: 'No pending request' } },
+      },
+    },
+    '/friends/requests/{userId}': {
+      delete: {
+        tags: ['friends'],
+        summary: 'Cancel my pending request TO userId (sender only)',
+        operationId: 'cancelFriendRequest',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'userId', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
+        responses: { '200': { description: '{ status: "none", requestId }' }, '404': { description: 'No pending request' } },
+      },
+    },
     // ---- presence ----
     '/presence': {
       get: {

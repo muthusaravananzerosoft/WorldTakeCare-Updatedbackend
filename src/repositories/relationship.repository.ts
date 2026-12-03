@@ -1,17 +1,19 @@
-import { databaseClient } from '../database/client.js';
+import { databaseClient, type MysqlTransactionContext } from '../database/client.js';
 import type { ChatParty } from '../entities/chat.types.js';
 
 /**
- * Who-may-talk-to-whom lookups for chat + calls. The gate is an `accepted`
- * row in `connections` (member↔guide, either direction) and no `user_blocks`
- * row in either direction. Uses only member_id/guide_id/status so it works
+ * Who-may-talk-to-whom lookups for chat + calls + presence. The gate is an
+ * `accepted` row in `connections` (member↔guide, either direction) OR a
+ * `friendships` row (any two users), and no `user_blocks` row in either
+ * direction. Uses only member_id/guide_id/status so it works
  * with or without the optional connections.trip_id column.
  */
 export interface RelationshipRepository {
   areConnected(userA: number, userB: number): Promise<boolean>;
-  /** User ids with an accepted connection to `userId` (presence fan-out). */
+  /** User ids with an accepted connection or a friendship with `userId` (presence fan-out). */
   connectedUserIds(userId: number): Promise<number[]>;
   isBlockedEitherWay(userA: number, userB: number): Promise<boolean>;
+  /** Inserts the block and, in the same transaction, removes friendship + pending friend requests both ways. */
   block(blockerId: number, blockedId: number): Promise<void>;
   unblock(blockerId: number, blockedId: number): Promise<void>;
   listBlocked(blockerId: number): Promise<(ChatParty & { blockedAt: string })[]>;
@@ -25,18 +27,24 @@ export const relationshipRepository: RelationshipRepository = {
       `SELECT 1 AS ok FROM connections
         WHERE status = 'accepted'
           AND ((member_id = ? AND guide_id = ?) OR (member_id = ? AND guide_id = ?))
-        LIMIT 1`,
-      [userA, userB, userB, userA],
+       UNION ALL
+       SELECT 1 AS ok FROM friendships WHERE user_low = ? AND user_high = ?
+       LIMIT 1`,
+      [userA, userB, userB, userA, Math.min(userA, userB), Math.max(userA, userB)],
     );
     return rows.length > 0;
   },
 
   async connectedUserIds(userId) {
     const rows = await databaseClient.query<{ other_id: number | string }>(
-      `SELECT DISTINCT IF(member_id = ?, guide_id, member_id) AS other_id
+      `SELECT IF(member_id = ?, guide_id, member_id) AS other_id
          FROM connections
-        WHERE status = 'accepted' AND (member_id = ? OR guide_id = ?)`,
-      [userId, userId, userId],
+        WHERE status = 'accepted' AND (member_id = ? OR guide_id = ?)
+       UNION
+       SELECT IF(user_low = ?, user_high, user_low) AS other_id
+         FROM friendships
+        WHERE user_low = ? OR user_high = ?`,
+      [userId, userId, userId, userId, userId, userId],
     );
     return rows.map((r) => Number(r.other_id));
   },
@@ -52,10 +60,23 @@ export const relationshipRepository: RelationshipRepository = {
   },
 
   async block(blockerId, blockedId) {
-    await databaseClient.execute(
-      'INSERT IGNORE INTO user_blocks (blocker_id, blocked_id) VALUES (?, ?)',
-      [blockerId, blockedId],
-    );
+    await databaseClient.transaction(async (tx) => {
+      const conn = (tx as MysqlTransactionContext).connection;
+      await conn.query('INSERT IGNORE INTO user_blocks (blocker_id, blocked_id) VALUES (?, ?)', [
+        blockerId,
+        blockedId,
+      ]);
+      await conn.query('DELETE FROM friendships WHERE user_low = ? AND user_high = ?', [
+        Math.min(blockerId, blockedId),
+        Math.max(blockerId, blockedId),
+      ]);
+      await conn.query(
+        `UPDATE friend_requests SET status = 'cancelled', responded_at = CURRENT_TIMESTAMP(3)
+          WHERE status = 'pending'
+            AND ((requester_id = ? AND recipient_id = ?) OR (requester_id = ? AND recipient_id = ?))`,
+        [blockerId, blockedId, blockedId, blockerId],
+      );
+    });
   },
 
   async unblock(blockerId, blockedId) {
