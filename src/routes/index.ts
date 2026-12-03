@@ -5,6 +5,7 @@ import { chatRouter } from './chat.routes.js';
 import { connectionRouter } from './connection.routes.js';
 import { discoveryRouter } from './discovery.routes.js';
 import { favoriteRouter } from './favorite.routes.js';
+import { guideBookingRouter } from './guide-booking.routes.js';
 import { guideProfileRouter } from './guide-profile.routes.js';
 import { guideRouter } from './guide.routes.js';
 import { healthRouter } from './health.routes.js';
@@ -29,6 +30,7 @@ apiRouter.use('/favorites', favoriteRouter);
 // and would 401 public paths. /me/* still reaches it (/:id can't match 2+ segments).
 apiRouter.use('/guides', guideRouter);
 apiRouter.use('/guides', guideProfileRouter);
+apiRouter.use('/guide-bookings', guideBookingRouter);
 apiRouter.use('/users', userRouter);
 apiRouter.use('/reference', referenceRouter);
 apiRouter.use('/chat', chatRouter);

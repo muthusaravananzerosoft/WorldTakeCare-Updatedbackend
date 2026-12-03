@@ -315,6 +315,15 @@ export const MODULES = [
     legacyTables: ['guide_profiles'],
   },
   {
+    name: 'guide-bookings',
+    basePath: '/guide-bookings',
+    status: 'implemented',
+    summary:
+      'Member → guide booking requests for a date range; guides accept or decline, members can cancel. Includes party-safe list/detail endpoints.',
+    legacyFiles: [],
+    legacyTables: ['guide_bookings'],
+  },
+  {
     name: 'reference-data',
     basePath: '/reference',
     status: 'implemented',

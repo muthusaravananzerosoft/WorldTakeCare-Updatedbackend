@@ -897,6 +897,141 @@ export const openApiDocument = {
         },
       },
     },
+    '/guide-bookings': {
+      get: {
+        tags: ['guide-bookings'],
+        summary: 'My guide bookings — member sent view or guide received view',
+        operationId: 'listGuideBookings',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'status', in: 'query', schema: { type: 'string', enum: ['pending', 'accepted', 'declined', 'cancelled'] } },
+          { name: 'type', in: 'query', schema: { type: 'string', enum: ['sent', 'received', 'all'], default: 'all' } },
+          { name: 'page', in: 'query', schema: { type: 'integer', minimum: 1, default: 1 } },
+          { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 100, default: 20 } },
+        ],
+        responses: {
+          '200': {
+            description: 'Page of my booking requests with party details',
+            content: {
+              'application/json': { schema: { $ref: '#/components/schemas/GuideBookingListResponse' } },
+            },
+          },
+          '401': { description: 'Missing or invalid token' },
+        },
+      },
+      post: {
+        tags: ['guide-bookings'],
+        summary: 'Send a booking request to a published guide — member only',
+        operationId: 'createGuideBooking',
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': { schema: { $ref: '#/components/schemas/GuideBookingCreateRequest' } },
+          },
+        },
+        responses: {
+          '201': {
+            description: 'Pending booking request created and addressed to the guide',
+            content: {
+              'application/json': { schema: { $ref: '#/components/schemas/GuideBookingResponse' } },
+            },
+          },
+          '400': { description: 'Validation failed or self-booking attempt' },
+          '401': { description: 'Missing or invalid token' },
+          '403': { description: 'Only members can create booking requests' },
+          '404': { description: 'Guide not found or not published' },
+          '409': { description: 'An active overlapping booking request already exists' },
+        },
+      },
+    },
+    '/guide-bookings/{id}': {
+      get: {
+        tags: ['guide-bookings'],
+        summary: 'Guide booking detail — member/guide parties only',
+        operationId: 'getGuideBooking',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } },
+        ],
+        responses: {
+          '200': {
+            description: 'Booking with member + guide details',
+            content: {
+              'application/json': { schema: { $ref: '#/components/schemas/GuideBookingResponse' } },
+            },
+          },
+          '401': { description: 'Missing or invalid token' },
+          '404': { description: 'Booking not found or not yours' },
+        },
+      },
+    },
+    '/guide-bookings/{id}/accept': {
+      patch: {
+        tags: ['guide-bookings'],
+        summary: 'Accept a pending booking request — addressed guide only',
+        operationId: 'acceptGuideBooking',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } },
+        ],
+        responses: {
+          '200': {
+            description: 'Booking accepted',
+            content: {
+              'application/json': { schema: { $ref: '#/components/schemas/GuideBookingResponse' } },
+            },
+          },
+          '401': { description: 'Missing or invalid token' },
+          '404': { description: 'Booking not found or not yours' },
+          '409': { description: 'Booking already answered or cancelled' },
+        },
+      },
+    },
+    '/guide-bookings/{id}/decline': {
+      patch: {
+        tags: ['guide-bookings'],
+        summary: 'Decline a pending booking request — addressed guide only',
+        operationId: 'declineGuideBooking',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } },
+        ],
+        responses: {
+          '200': {
+            description: 'Booking declined',
+            content: {
+              'application/json': { schema: { $ref: '#/components/schemas/GuideBookingResponse' } },
+            },
+          },
+          '401': { description: 'Missing or invalid token' },
+          '404': { description: 'Booking not found or not yours' },
+          '409': { description: 'Booking already answered or cancelled' },
+        },
+      },
+    },
+    '/guide-bookings/{id}/cancel': {
+      patch: {
+        tags: ['guide-bookings'],
+        summary: 'Cancel a pending or accepted booking — requesting member only',
+        operationId: 'cancelGuideBooking',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } },
+        ],
+        responses: {
+          '200': {
+            description: 'Booking cancelled',
+            content: {
+              'application/json': { schema: { $ref: '#/components/schemas/GuideBookingResponse' } },
+            },
+          },
+          '401': { description: 'Missing or invalid token' },
+          '404': { description: 'Booking not found or not yours' },
+          '409': { description: 'Booking can no longer be cancelled' },
+        },
+      },
+    },
     '/guides/me/profile': {
       get: {
         tags: ['guides'],
@@ -1704,6 +1839,65 @@ export const openApiDocument = {
             type: 'object',
             properties: {
               connections: { type: 'array', items: { $ref: '#/components/schemas/Connection' } },
+              page: { type: 'integer' },
+              limit: { type: 'integer' },
+              total: { type: 'integer' },
+              totalPages: { type: 'integer' },
+            },
+          },
+          meta: { $ref: '#/components/schemas/ResponseMeta' },
+        },
+      },
+      GuideBookingCreateRequest: {
+        type: 'object',
+        required: ['guideId', 'startDate', 'endDate'],
+        properties: {
+          guideId: { type: 'integer', minimum: 1, description: 'Published guide user id' },
+          startDate: { type: 'string', format: 'date', example: '2027-01-10' },
+          endDate: { type: 'string', format: 'date', example: '2027-01-12' },
+          travelers: { type: 'integer', minimum: 1, maximum: 50, default: 1 },
+          meetingPoint: { type: 'string', maxLength: 160, example: 'Ubud, Bali' },
+          message: { type: 'string', maxLength: 2000 },
+        },
+      },
+      GuideBooking: {
+        type: 'object',
+        properties: {
+          id: { type: 'integer' },
+          member: { $ref: '#/components/schemas/ConnectionParty' },
+          guide: { $ref: '#/components/schemas/ConnectionParty' },
+          memberId: { type: 'integer' },
+          guideId: { type: 'integer' },
+          startDate: { type: 'string', format: 'date' },
+          endDate: { type: 'string', format: 'date' },
+          travelers: { type: 'integer' },
+          meetingPoint: { type: ['string', 'null'] },
+          message: { type: ['string', 'null'] },
+          status: { type: 'string', enum: ['pending', 'accepted', 'declined', 'cancelled'] },
+          requestedAt: { type: 'string', format: 'date-time' },
+          respondedAt: { type: ['string', 'null'], format: 'date-time' },
+          createdAt: { type: 'string', format: 'date-time' },
+          updatedAt: { type: 'string', format: 'date-time' },
+        },
+      },
+      GuideBookingResponse: {
+        type: 'object',
+        required: ['success', 'data', 'meta'],
+        properties: {
+          success: { type: 'boolean', const: true },
+          data: { $ref: '#/components/schemas/GuideBooking' },
+          meta: { $ref: '#/components/schemas/ResponseMeta' },
+        },
+      },
+      GuideBookingListResponse: {
+        type: 'object',
+        required: ['success', 'data', 'meta'],
+        properties: {
+          success: { type: 'boolean', const: true },
+          data: {
+            type: 'object',
+            properties: {
+              bookings: { type: 'array', items: { $ref: '#/components/schemas/GuideBooking' } },
               page: { type: 'integer' },
               limit: { type: 'integer' },
               total: { type: 'integer' },
