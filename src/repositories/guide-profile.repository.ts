@@ -307,6 +307,8 @@ type PublicRow = GuideProfileRow & {
   fname: string;
   lname: string;
   country_name: string | null;
+  rating: number | string | null;
+  review_count: number | string;
 };
 
 const PUBLIC_SELECT = `u.use_id AS user_id, u.fname, u.lname, co.name AS country_name,
@@ -314,7 +316,11 @@ const PUBLIC_SELECT = `u.use_id AS user_id, u.fname, u.lname, co.name AS country
     p.guiding_areas, p.languages, p.years_of_experience, p.specialties,
     p.certification_title, p.tour_preferences, p.hourly_rate,
     p.contact_phone, p.website, p.cover_image_url, p.profile_image_url,
-    p.verification_status, p.profile_status, p.created_at, p.updated_at`;
+    p.verification_status, p.profile_status, p.created_at, p.updated_at,
+    (SELECT ROUND(AVG(gr.rating), 1) FROM guide_reviews gr
+      WHERE gr.guide_id = u.use_id AND gr.status = 'published') AS rating,
+    (SELECT COUNT(*) FROM guide_reviews grc
+      WHERE grc.guide_id = u.use_id AND grc.status = 'published') AS review_count`;
 
 // Only published profiles of active, non-deleted guide accounts are public.
 const PUBLIC_FROM = `FROM guide_profiles p
@@ -385,8 +391,8 @@ function mapPublic(row: PublicRow): GuidePublicDetail {
     profileImage: p.profileImageUrl === null ? null : { url: p.profileImageUrl },
     coverImage: p.coverImageUrl === null ? null : { url: p.coverImageUrl },
     verificationStatus: p.verificationStatus,
-    rating: null,
-    reviewCount: 0,
+    rating: row.rating === null ? null : Number(row.rating),
+    reviewCount: Number(row.review_count),
     // Viewer-scoped — the service overlays the real flag for the caller.
     isFavorite: false,
     bio: p.bio,
