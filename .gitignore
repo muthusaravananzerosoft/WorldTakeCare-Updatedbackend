@@ -1,19 +1,55 @@
+# Dependencies
 node_modules/
+
+# Build output & deployment archives
 dist/
+dist*/
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+*.rar
+*.7z
+
+# Test/coverage artifacts
 coverage/
-*.log
 *.tsbuildinfo
 
-# Environment files: only the template is tracked
+# Environment files — only the template is tracked
 .env
 .env.*
+.env-*
 !.env.example
+
+# Secrets — never commit keys or certificates
+*.p8          # Apple Sign-In private key
+*.pem
+*.key
+*.p12
+*.cer
 
 # Uploaded media must never be committed
 uploads/
 
-.DS_Store
-Thumbs.db
+# Logs
+*.log
+npm-debug.log*
+yarn-error.log*
+
+# Editor / IDE
 .idea/
 .vscode/
-.env-live
+*.swp
+*.swo
+
+# OS junk
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Temp / scratch
+tmp/
+temp/
+*.bak
+*.old
+*.orig
