@@ -213,7 +213,6 @@ const REGISTER: RegisterInput = {
   sex: 'male',
   dob: '1998-05-14',
   countryCode: 'IN',
-  role: 'guide',
 };
 
 function extractToken(mailText: string | undefined): string {
@@ -235,7 +234,7 @@ describe('auth service', () => {
 
     expect(res.message).toContain('activate');
     expect(rows[0]!.status).toBe('pending');
-    expect(rows[0]!.role).toBe(USER_ROLES.GUIDE);
+    expect(rows[0]!.role).toBe(USER_ROLES.MEMBER);
     expect(rows[0]!.passwordHash).not.toBe(REGISTER.password);
     expect(rows[0]!.passwordHash).toContain('argon2');
     expect(sent).toHaveLength(1);
@@ -307,7 +306,7 @@ describe('auth service', () => {
 
     const claims = await verifyAccessToken(pair.accessToken);
     expect(claims.id).toBe(1);
-    expect(claims.role).toBe('guide');
+    expect(claims.role).toBe('member');
   });
 
   it('issues access tokens without an exp claim (ACCESS_TOKEN_TTL_MIN=0)', async () => {

@@ -13,7 +13,6 @@ export interface RegisterInput {
   dob: string;
   /** Two-letter country code, must exist in `countries`. */
   countryCode: string;
-  role: RegistrableRole;
 }
 
 export interface LoginInput {

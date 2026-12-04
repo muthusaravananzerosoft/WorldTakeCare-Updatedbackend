@@ -20,3 +20,7 @@ Asynchronous private messages ("Message" menu). Legacy table name is misleadingl
 
 B-26 delete query has broken `AND … OR …` precedence (can flag other members' messages) ·
 no recipient existence/blocked check · body stored unsanitised.
+
+## Status
+
+Private messages are merged into the chat conversation model (one inbox). See `documentation/chat-and-calls.md`. The `/messages` base path stays unused.

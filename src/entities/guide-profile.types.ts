@@ -102,7 +102,7 @@ export interface GuidePublicCard {
   profileImage: { url: string } | null;
   coverImage: { url: string } | null;
   verificationStatus: VerificationStatus;
-  /** Placeholder until the reviews module exists. */
+  /** Published-review aggregate; null when the guide has no reviews yet. */
   rating: number | null;
   reviewCount: number;
   /** Heart-button state — true when the requesting user favourited this guide. */

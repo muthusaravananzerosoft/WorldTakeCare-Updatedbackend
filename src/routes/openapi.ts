@@ -596,191 +596,302 @@ export const openApiDocument = {
         },
       },
     },
+    // ---- posts ----
     '/posts': {
       get: {
         tags: ['posts'],
-        summary: 'Paginated travel-post feed (public)',
+        summary: 'Paginated post feed, newest first. Optional Bearer token personalises visibility, isLiked, isSaved. Guests see public posts only',
         operationId: 'listPosts',
-        parameters: [
-          { name: 'page', in: 'query', schema: { type: 'integer', minimum: 1, default: 1 } },
-          { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 50, default: 10 } },
-        ],
+        parameters: [{ name: 'page', in: 'query', schema: { type: 'integer', minimum: 1, default: 1 } }, { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 50, default: 10 } }, { name: 'userId', in: 'query', schema: { type: 'integer', minimum: 1 }, description: 'Only this author (the owner sees all own posts)' }, { name: 'type', in: 'query', schema: { type: 'string', enum: ['story', 'status'] } }, { name: 'feed', in: 'query', schema: { type: 'string', enum: ['all', 'friends'], default: 'all' }, description: 'friends = only posts by my friends (token required)' }],
         responses: {
-          '200': {
-            description: 'Page of posts, newest first',
-            content: {
-              'application/json': { schema: { $ref: '#/components/schemas/PostListResponse' } },
-            },
-          },
+          '200': { description: 'Page of posts', content: { 'application/json': { schema: { $ref: '#/components/schemas/PostListResponse' } } } },
+          '400': { description: 'Validation failed' },
+          '401': { description: 'feed=friends without a token' },
         },
       },
       post: {
         tags: ['posts'],
-        summary: 'Create a travel post',
+        summary: 'Create a story or status post (JSON, or multipart with an optional image)',
         operationId: 'createPost',
         security: [{ bearerAuth: [] }],
-        requestBody: {
-          required: true,
-          content: {
-            'application/json': { schema: { $ref: '#/components/schemas/PostCreateRequest' } },
-          },
-        },
+        requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/PostCreateRequest' } }, 'multipart/form-data': { schema: { type: 'object', required: ['post'], properties: { post: { type: 'string', description: 'PostCreateRequest as a JSON string' }, image: { type: 'string', format: 'binary', description: 'Optional JPG/PNG/GIF/WebP, max 5 MB' } } } } } },
         responses: {
-          '201': {
-            description: 'Post created',
-            content: {
-              'application/json': { schema: { $ref: '#/components/schemas/PostResponse' } },
-            },
-          },
-          '400': { description: 'Validation failed' },
+          '201': { description: 'Post created', content: { 'application/json': { schema: { $ref: '#/components/schemas/PostResponse' } } } },
+          '400': { description: 'Validation failed (imageUrl strings are rejected — upload the file)' },
           '401': { description: 'Missing or invalid token' },
+          '413': { description: 'Image larger than 5 MB' },
+          '415': { description: 'Not a JPG/PNG/GIF/WebP image' },
+        },
+      },
+    },
+    '/posts/saved': {
+      get: {
+        tags: ['posts'],
+        summary: 'My saved (bookmarked) posts, most recently saved first',
+        operationId: 'listSavedPosts',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'page', in: 'query', schema: { type: 'integer', minimum: 1, default: 1 } }, { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 50, default: 10 } }],
+        responses: {
+          '200': { description: 'Page of posts', content: { 'application/json': { schema: { $ref: '#/components/schemas/PostListResponse' } } } },
+          '401': { description: 'Missing or invalid token' },
+        },
+      },
+    },
+    '/posts/reports': {
+      get: {
+        tags: ['posts'],
+        summary: 'Post reports — admin only',
+        operationId: 'listPostReports',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'page', in: 'query', schema: { type: 'integer', minimum: 1, default: 1 } }, { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 100, default: 20 } }, { name: 'status', in: 'query', schema: { type: 'string', enum: ['open', 'reviewed', 'dismissed', 'actioned'] } }],
+        responses: {
+          '200': { description: '{ reports, page, limit, total, totalPages }', content: { 'application/json': { schema: { $ref: '#/components/schemas/PostReportListResponse' } } } },
+          '401': { description: 'Missing or invalid token' },
+          '403': { description: 'Admins only' },
+        },
+      },
+    },
+    '/posts/reports/{reportId}': {
+      patch: {
+        tags: ['posts'],
+        summary: 'Set a report status — admin only',
+        operationId: 'updatePostReport',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'reportId', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
+        requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/PostReportStatusRequest' } } } },
+        responses: {
+          '200': { description: 'Updated report', content: { 'application/json': { schema: { $ref: '#/components/schemas/PostReportResponse' } } } },
+          '403': { description: 'Admins only' },
+          '404': { description: 'Report not found' },
         },
       },
     },
     '/posts/{id}': {
       get: {
         tags: ['posts'],
-        summary: 'Post detail (public)',
+        summary: 'Post detail. Optional Bearer token personalises visibility, isLiked, isSaved',
         operationId: 'getPost',
-        parameters: [
-          { name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } },
-        ],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
         responses: {
-          '200': {
-            description: 'Post detail',
-            content: {
-              'application/json': { schema: { $ref: '#/components/schemas/PostResponse' } },
-            },
-          },
-          '404': { description: 'Post not found' },
+          '200': { description: 'Post detail', content: { 'application/json': { schema: { $ref: '#/components/schemas/PostResponse' } } } },
+          '404': { description: 'Post not found or not visible to you' },
         },
       },
       patch: {
         tags: ['posts'],
-        summary: 'Update a post — owner or admin',
+        summary: 'Update a post — owner or admin. type is immutable; imageUrl: null removes the image',
         operationId: 'updatePost',
         security: [{ bearerAuth: [] }],
-        parameters: [
-          { name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } },
-        ],
-        requestBody: {
-          required: true,
-          content: {
-            'application/json': { schema: { $ref: '#/components/schemas/PostUpdateRequest' } },
-          },
-        },
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
+        requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/PostUpdateRequest' } } } },
         responses: {
-          '200': {
-            description: 'Updated post',
-            content: {
-              'application/json': { schema: { $ref: '#/components/schemas/PostResponse' } },
-            },
-          },
+          '200': { description: 'Updated post', content: { 'application/json': { schema: { $ref: '#/components/schemas/PostResponse' } } } },
+          '400': { description: 'Validation failed' },
           '401': { description: 'Missing or invalid token' },
-          '404': { description: 'Post not found' },
+          '404': { description: 'Post not found (or not yours)' },
         },
       },
       delete: {
         tags: ['posts'],
-        summary: 'Delete a post — owner or admin',
+        summary: 'Delete a post (and its uploaded image) — owner or admin',
         operationId: 'deletePost',
         security: [{ bearerAuth: [] }],
-        parameters: [
-          { name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } },
-        ],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
         responses: {
-          '200': { description: 'Post deleted' },
+          '200': { description: '{ deleted: true }' },
           '401': { description: 'Missing or invalid token' },
+          '404': { description: 'Post not found (or not yours)' },
+        },
+      },
+    },
+    '/posts/{id}/image': {
+      post: {
+        tags: ['posts'],
+        summary: 'Upload or replace the post image (old uploaded file is deleted) — owner or admin',
+        operationId: 'uploadPostImage',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
+        requestBody: { required: true, content: { 'multipart/form-data': { schema: { type: 'object', required: ['image'], properties: { image: { type: 'string', format: 'binary', description: 'JPG/PNG/GIF/WebP, max 5 MB' } } } } } },
+        responses: {
+          '200': { description: 'Updated post', content: { 'application/json': { schema: { $ref: '#/components/schemas/PostResponse' } } } },
+          '400': { description: 'No file' },
+          '404': { description: 'Post not found (or not yours)' },
+          '413': { description: 'Image larger than 5 MB' },
+          '415': { description: 'Not a JPG/PNG/GIF/WebP image' },
+        },
+      },
+      delete: {
+        tags: ['posts'],
+        summary: 'Remove the post image — owner or admin',
+        operationId: 'deletePostImage',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
+        responses: {
+          '200': { description: 'Updated post', content: { 'application/json': { schema: { $ref: '#/components/schemas/PostResponse' } } } },
+          '404': { description: 'Post not found (or not yours)' },
+        },
+      },
+    },
+    '/posts/{id}/like': {
+      put: {
+        tags: ['posts'],
+        summary: 'Like a post',
+        operationId: 'likePost',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
+        responses: {
+          '200': { description: '{ isLiked: true, likeCount } — idempotent', content: { 'application/json': { schema: { $ref: '#/components/schemas/LikeResponse' } } } },
+          '404': { description: 'Post not found or not visible' },
+        },
+      },
+      delete: {
+        tags: ['posts'],
+        summary: 'Unlike a post',
+        operationId: 'unlikePost',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
+        responses: {
+          '200': { description: '{ isLiked: false, likeCount } — idempotent', content: { 'application/json': { schema: { $ref: '#/components/schemas/LikeResponse' } } } },
+          '404': { description: 'Post not found or not visible' },
+        },
+      },
+    },
+    '/posts/{id}/save': {
+      put: {
+        tags: ['posts'],
+        summary: 'Save (bookmark) a post',
+        operationId: 'savePost',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
+        responses: {
+          '200': { description: '{ isSaved: true } — idempotent' },
+          '404': { description: 'Post not found or not visible' },
+        },
+      },
+      delete: {
+        tags: ['posts'],
+        summary: 'Un-save a post',
+        operationId: 'unsavePost',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
+        responses: {
+          '200': { description: '{ isSaved: false } — idempotent' },
           '404': { description: 'Post not found' },
+        },
+      },
+    },
+    '/posts/{id}/report': {
+      post: {
+        tags: ['posts'],
+        summary: 'Report a post (one report per user per post)',
+        operationId: 'reportPost',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
+        requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/PostReportRequest' } } } },
+        responses: {
+          '201': { description: '{ id, postId, reason, note, status: open }' },
+          '400': { description: 'Validation failed / own post' },
+          '404': { description: 'Post not found or not visible' },
+          '409': { description: 'ALREADY_REPORTED' },
         },
       },
     },
     '/posts/{id}/comments': {
       get: {
         tags: ['posts'],
-        summary: 'Paginated comments for a post (public)',
-        operationId: 'listComments',
-        parameters: [
-          { name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } },
-          { name: 'page', in: 'query', schema: { type: 'integer', minimum: 1, default: 1 } },
-          { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 50, default: 10 } },
-        ],
+        summary: 'Top-level comments with replyCount and the first 3 replies. Optional Bearer token personalises visibility, isLiked, isSaved',
+        operationId: 'listPostComments',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }, { name: 'page', in: 'query', schema: { type: 'integer', minimum: 1, default: 1 } }, { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 50, default: 10 } }, { name: 'sort', in: 'query', schema: { type: 'string', enum: ['oldest', 'newest'], default: 'oldest' } }],
         responses: {
-          '200': {
-            description: 'Page of comments, oldest first',
-            content: {
-              'application/json': { schema: { $ref: '#/components/schemas/CommentListResponse' } },
-            },
-          },
-          '404': { description: 'Post not found' },
+          '200': { description: 'Page of comments', content: { 'application/json': { schema: { $ref: '#/components/schemas/CommentListResponse' } } } },
+          '404': { description: 'Post not found or not visible' },
         },
       },
       post: {
         tags: ['posts'],
-        summary: 'Add a comment to a post',
-        operationId: 'addComment',
+        summary: 'Comment on a post; parentId makes it a reply (a reply to a reply attaches to the top-level comment)',
+        operationId: 'addPostComment',
         security: [{ bearerAuth: [] }],
-        parameters: [
-          { name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } },
-        ],
-        requestBody: {
-          required: true,
-          content: {
-            'application/json': { schema: { $ref: '#/components/schemas/CommentCreateRequest' } },
-          },
-        },
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
+        requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/CommentCreateRequest' } } } },
         responses: {
-          '201': {
-            description: 'Comment created',
-            content: {
-              'application/json': { schema: { $ref: '#/components/schemas/CommentResponse' } },
-            },
-          },
+          '201': { description: 'Comment created', content: { 'application/json': { schema: { $ref: '#/components/schemas/CommentResponse' } } } },
+          '400': { description: 'Validation failed' },
           '401': { description: 'Missing or invalid token' },
-          '404': { description: 'Post not found' },
+          '404': { description: 'Post or parent comment not found / not visible' },
+        },
+      },
+    },
+    '/posts/{id}/comments/{commentId}/replies': {
+      get: {
+        tags: ['posts'],
+        summary: 'Replies of a top-level comment, oldest first. Optional Bearer token personalises visibility, isLiked, isSaved',
+        operationId: 'listCommentReplies',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }, { name: 'commentId', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }, { name: 'page', in: 'query', schema: { type: 'integer', minimum: 1, default: 1 } }, { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 50, default: 10 } }],
+        responses: {
+          '200': { description: '{ replies, page, limit, total, totalPages }', content: { 'application/json': { schema: { $ref: '#/components/schemas/ReplyListResponse' } } } },
+          '404': { description: 'Post or comment not found' },
+        },
+      },
+      post: {
+        tags: ['posts'],
+        summary: 'Reply to a comment',
+        operationId: 'replyToComment',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }, { name: 'commentId', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
+        requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/CommentUpdateRequest' } } } },
+        responses: {
+          '201': { description: 'Reply created', content: { 'application/json': { schema: { $ref: '#/components/schemas/CommentResponse' } } } },
+          '404': { description: 'Post or comment not found / not visible' },
         },
       },
     },
     '/posts/{id}/comments/{commentId}': {
       patch: {
         tags: ['posts'],
-        summary: 'Edit a comment — owner or admin',
-        operationId: 'updateComment',
+        summary: 'Edit a comment — author or admin',
+        operationId: 'updatePostComment',
         security: [{ bearerAuth: [] }],
-        parameters: [
-          { name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } },
-          { name: 'commentId', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } },
-        ],
-        requestBody: {
-          required: true,
-          content: {
-            'application/json': { schema: { $ref: '#/components/schemas/CommentCreateRequest' } },
-          },
-        },
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }, { name: 'commentId', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
+        requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/CommentUpdateRequest' } } } },
         responses: {
-          '200': {
-            description: 'Updated comment',
-            content: {
-              'application/json': { schema: { $ref: '#/components/schemas/CommentResponse' } },
-            },
-          },
-          '401': { description: 'Missing or invalid token' },
-          '404': { description: 'Comment not found' },
+          '200': { description: 'Updated comment', content: { 'application/json': { schema: { $ref: '#/components/schemas/CommentResponse' } } } },
+          '404': { description: 'Comment not found (or not yours)' },
         },
       },
       delete: {
         tags: ['posts'],
-        summary: 'Delete a comment — owner or admin',
-        operationId: 'deleteComment',
+        summary: 'Delete a comment — author or admin. A top-level comment with replies is soft-deleted ("This comment was deleted.")',
+        operationId: 'deletePostComment',
         security: [{ bearerAuth: [] }],
-        parameters: [
-          { name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } },
-          { name: 'commentId', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } },
-        ],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }, { name: 'commentId', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
         responses: {
-          '200': { description: 'Comment deleted' },
-          '401': { description: 'Missing or invalid token' },
-          '404': { description: 'Comment not found' },
+          '200': { description: '{ deleted: true }' },
+          '404': { description: 'Comment not found (or not yours)' },
+        },
+      },
+    },
+    '/posts/{id}/comments/{commentId}/like': {
+      put: {
+        tags: ['posts'],
+        summary: 'Like a comment',
+        operationId: 'likeComment',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }, { name: 'commentId', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
+        responses: {
+          '200': { description: '{ isLiked: true, likeCount } — idempotent', content: { 'application/json': { schema: { $ref: '#/components/schemas/LikeResponse' } } } },
+          '404': { description: 'Comment not found or not visible' },
+        },
+      },
+      delete: {
+        tags: ['posts'],
+        summary: 'Unlike a comment',
+        operationId: 'unlikeComment',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }, { name: 'commentId', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
+        responses: {
+          '200': { description: '{ isLiked: false, likeCount } — idempotent', content: { 'application/json': { schema: { $ref: '#/components/schemas/LikeResponse' } } } },
+          '404': { description: 'Comment not found or not visible' },
         },
       },
     },
@@ -894,6 +1005,237 @@ export const openApiDocument = {
           '401': { description: 'Missing or invalid token' },
           '404': { description: 'Connection not found or not yours' },
           '409': { description: 'Request already responded to' },
+        },
+      },
+    },
+    '/guide-bookings': {
+      get: {
+        tags: ['guide-bookings'],
+        summary: 'My guide bookings — member sent view or guide received view',
+        operationId: 'listGuideBookings',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'status', in: 'query', schema: { type: 'string', enum: ['pending', 'accepted', 'declined', 'cancelled'] } },
+          { name: 'type', in: 'query', schema: { type: 'string', enum: ['sent', 'received', 'all'], default: 'all' } },
+          { name: 'page', in: 'query', schema: { type: 'integer', minimum: 1, default: 1 } },
+          { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 100, default: 20 } },
+        ],
+        responses: {
+          '200': {
+            description: 'Page of my booking requests with party details',
+            content: {
+              'application/json': { schema: { $ref: '#/components/schemas/GuideBookingListResponse' } },
+            },
+          },
+          '401': { description: 'Missing or invalid token' },
+        },
+      },
+      post: {
+        tags: ['guide-bookings'],
+        summary: 'Send a booking request to a published guide — member only',
+        operationId: 'createGuideBooking',
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': { schema: { $ref: '#/components/schemas/GuideBookingCreateRequest' } },
+          },
+        },
+        responses: {
+          '201': {
+            description: 'Pending booking request created and addressed to the guide',
+            content: {
+              'application/json': { schema: { $ref: '#/components/schemas/GuideBookingResponse' } },
+            },
+          },
+          '400': { description: 'Validation failed or self-booking attempt' },
+          '401': { description: 'Missing or invalid token' },
+          '403': { description: 'Only members can create booking requests' },
+          '404': { description: 'Guide not found or not published' },
+          '409': { description: 'An active overlapping booking request already exists' },
+        },
+      },
+    },
+    '/guide-bookings/{id}': {
+      get: {
+        tags: ['guide-bookings'],
+        summary: 'Guide booking detail — member/guide parties only',
+        operationId: 'getGuideBooking',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } },
+        ],
+        responses: {
+          '200': {
+            description: 'Booking with member + guide details',
+            content: {
+              'application/json': { schema: { $ref: '#/components/schemas/GuideBookingResponse' } },
+            },
+          },
+          '401': { description: 'Missing or invalid token' },
+          '404': { description: 'Booking not found or not yours' },
+        },
+      },
+    },
+    '/guide-bookings/{id}/accept': {
+      patch: {
+        tags: ['guide-bookings'],
+        summary: 'Accept a pending booking request — addressed guide only',
+        operationId: 'acceptGuideBooking',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } },
+        ],
+        responses: {
+          '200': {
+            description: 'Booking accepted',
+            content: {
+              'application/json': { schema: { $ref: '#/components/schemas/GuideBookingResponse' } },
+            },
+          },
+          '401': { description: 'Missing or invalid token' },
+          '404': { description: 'Booking not found or not yours' },
+          '409': { description: 'Booking already answered or cancelled' },
+        },
+      },
+    },
+    '/guide-bookings/{id}/decline': {
+      patch: {
+        tags: ['guide-bookings'],
+        summary: 'Decline a pending booking request — addressed guide only',
+        operationId: 'declineGuideBooking',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } },
+        ],
+        responses: {
+          '200': {
+            description: 'Booking declined',
+            content: {
+              'application/json': { schema: { $ref: '#/components/schemas/GuideBookingResponse' } },
+            },
+          },
+          '401': { description: 'Missing or invalid token' },
+          '404': { description: 'Booking not found or not yours' },
+          '409': { description: 'Booking already answered or cancelled' },
+        },
+      },
+    },
+    '/guide-bookings/{id}/cancel': {
+      patch: {
+        tags: ['guide-bookings'],
+        summary: 'Cancel a pending or accepted booking — requesting member only',
+        operationId: 'cancelGuideBooking',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } },
+        ],
+        responses: {
+          '200': {
+            description: 'Booking cancelled',
+            content: {
+              'application/json': { schema: { $ref: '#/components/schemas/GuideBookingResponse' } },
+            },
+          },
+          '401': { description: 'Missing or invalid token' },
+          '404': { description: 'Booking not found or not yours' },
+          '409': { description: 'Booking can no longer be cancelled' },
+        },
+      },
+    },
+    '/guide-reviews': {
+      get: {
+        tags: ['guide-reviews'],
+        summary: 'Published reviews for a guide — public',
+        operationId: 'listGuideReviews',
+        parameters: [
+          { name: 'guideId', in: 'query', required: true, schema: { type: 'integer', minimum: 1 } },
+          { name: 'page', in: 'query', schema: { type: 'integer', minimum: 1, default: 1 } },
+          { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 50, default: 10 } },
+        ],
+        responses: {
+          '200': {
+            description: 'Page of published reviews with author details',
+            content: {
+              'application/json': { schema: { $ref: '#/components/schemas/GuideReviewListResponse' } },
+            },
+          },
+          '400': { description: 'Validation failed' },
+          '404': { description: 'Guide not found or not published' },
+        },
+      },
+      post: {
+        tags: ['guide-reviews'],
+        summary: 'Review a guide after an accepted booking reaches its end date — member only',
+        operationId: 'createGuideReview',
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': { schema: { $ref: '#/components/schemas/GuideReviewCreateRequest' } },
+          },
+        },
+        responses: {
+          '201': {
+            description: 'Published review created',
+            content: {
+              'application/json': { schema: { $ref: '#/components/schemas/GuideReviewResponse' } },
+            },
+          },
+          '400': { description: 'Validation failed' },
+          '401': { description: 'Missing or invalid token' },
+          '403': { description: 'Only members can review guides' },
+          '404': { description: 'Booking not found or not yours' },
+          '409': { description: 'Booking is not reviewable or a review already exists' },
+        },
+      },
+    },
+    '/guide-reviews/{id}': {
+      patch: {
+        tags: ['guide-reviews'],
+        summary: 'Update my guide review — review author only',
+        operationId: 'updateGuideReview',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': { schema: { $ref: '#/components/schemas/GuideReviewUpdateRequest' } },
+          },
+        },
+        responses: {
+          '200': {
+            description: 'Review updated',
+            content: {
+              'application/json': { schema: { $ref: '#/components/schemas/GuideReviewResponse' } },
+            },
+          },
+          '400': { description: 'Validation failed' },
+          '401': { description: 'Missing or invalid token' },
+          '404': { description: 'Review not found or not yours' },
+          '409': { description: 'Review can no longer be updated' },
+        },
+      },
+      delete: {
+        tags: ['guide-reviews'],
+        summary: 'Delete my guide review — review author only',
+        operationId: 'deleteGuideReview',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } },
+        ],
+        responses: {
+          '200': {
+            description: 'Review deleted',
+            content: {
+              'application/json': { schema: { $ref: '#/components/schemas/GuideReviewDeleteResponse' } },
+            },
+          },
+          '401': { description: 'Missing or invalid token' },
+          '404': { description: 'Review not found or not yours' },
+          '409': { description: 'Review can no longer be deleted' },
         },
       },
     },
@@ -1178,6 +1520,328 @@ export const openApiDocument = {
         },
       },
     },
+    // ---- chat (REST side; live events are Socket.io — documentation/chat-and-calls.md) ----
+    '/chat/conversations': {
+      get: {
+        tags: ['chat'],
+        summary: 'My conversations — last message, unread count, other user (also GET /chat)',
+        operationId: 'listConversations',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'page', in: 'query', schema: { type: 'integer', minimum: 1, default: 1 } },
+          { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 50, default: 20 } },
+        ],
+        responses: { '200': { description: 'Page of conversations' }, '401': { description: 'Missing or invalid token' } },
+      },
+      post: {
+        tags: ['chat'],
+        summary: 'Get or create the 1:1 conversation with a connected member',
+        operationId: 'openConversation',
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: { type: 'object', required: ['userId'], properties: { userId: { type: 'integer', minimum: 1 } } },
+            },
+          },
+        },
+        responses: {
+          '200': { description: 'Conversation { id, otherUser, canMessage }' },
+          '403': { description: 'CHAT_NOT_ALLOWED — not connected or blocked' },
+          '404': { description: 'User not found' },
+        },
+      },
+    },
+    '/chat/conversations/{id}/messages': {
+      get: {
+        tags: ['chat'],
+        summary: 'Message history (cursor): ?before=<msgId> for older, ?after=<msgId> to catch up',
+        operationId: 'listMessages',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } },
+          { name: 'before', in: 'query', schema: { type: 'integer', minimum: 1 } },
+          { name: 'after', in: 'query', schema: { type: 'integer', minimum: 0 } },
+          { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 100, default: 30 } },
+        ],
+        responses: { '200': { description: '{ messages (oldest→newest), nextCursor }' }, '404': { description: 'Conversation not found' } },
+      },
+      post: {
+        tags: ['chat'],
+        summary: 'Send a message (REST fallback — sockets use message:send)',
+        operationId: 'sendMessage',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['text'],
+                properties: { text: { type: 'string', maxLength: 2000 }, clientMsgId: { type: 'string', maxLength: 64 } },
+              },
+            },
+          },
+        },
+        responses: { '201': { description: '{ message }' }, '403': { description: 'CHAT_NOT_ALLOWED' } },
+      },
+    },
+    '/chat/conversations/{id}/read': {
+      post: {
+        tags: ['chat'],
+        summary: 'Mark messages read up to messageId (default: latest)',
+        operationId: 'markConversationRead',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
+        requestBody: {
+          content: { 'application/json': { schema: { type: 'object', properties: { messageId: { type: 'integer' } } } } },
+        },
+        responses: { '200': { description: '{ receipt }' } },
+      },
+    },
+    '/chat/messages/{id}': {
+      delete: {
+        tags: ['chat'],
+        summary: 'Delete a message for me only (soft delete)',
+        operationId: 'deleteMessageForMe',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
+        responses: { '200': { description: 'Deleted for me' }, '404': { description: 'Message not found' } },
+      },
+    },
+    '/chat/unread-count': {
+      get: {
+        tags: ['chat'],
+        summary: 'Total unread messages (header badge)',
+        operationId: 'chatUnreadCount',
+        security: [{ bearerAuth: [] }],
+        responses: { '200': { description: '{ unreadTotal }' } },
+      },
+    },
+    '/chat/blocks': {
+      get: {
+        tags: ['chat'],
+        summary: 'Members I blocked',
+        operationId: 'listBlocks',
+        security: [{ bearerAuth: [] }],
+        responses: { '200': { description: '{ blocked }' } },
+      },
+      post: {
+        tags: ['chat'],
+        summary: 'Block a member (stops chat + calls both ways)',
+        operationId: 'blockUser',
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: { type: 'object', required: ['userId'], properties: { userId: { type: 'integer', minimum: 1 } } },
+            },
+          },
+        },
+        responses: { '201': { description: 'Blocked' } },
+      },
+    },
+    '/chat/blocks/{userId}': {
+      delete: {
+        tags: ['chat'],
+        summary: 'Unblock a member',
+        operationId: 'unblockUser',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'userId', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
+        responses: { '200': { description: 'Unblocked' } },
+      },
+    },
+    // ---- calls ----
+    '/calls/ice-servers': {
+      get: {
+        tags: ['video-calls'],
+        summary: 'ICE servers for RTCPeerConnection — Google STUN + TURN from env',
+        operationId: 'getIceServers',
+        security: [{ bearerAuth: [] }],
+        responses: { '200': { description: '{ iceServers: [{ urls, username?, credential? }] }' } },
+      },
+    },
+    '/calls/history': {
+      get: {
+        tags: ['video-calls'],
+        summary: 'My call history (cursor, newest first; also GET /calls)',
+        operationId: 'callHistory',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'before', in: 'query', schema: { type: 'integer', minimum: 1 } },
+          { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 100, default: 30 } },
+        ],
+        responses: { '200': { description: '{ calls, nextCursor }' } },
+      },
+    },
+    // ---- friends ----
+    '/friends': {
+      get: {
+        tags: ['friends'],
+        summary: 'My friends (private to the owner), A→Z, with live online flag',
+        operationId: 'listFriends',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'q', in: 'query', schema: { type: 'string', maxLength: 100 }, description: 'Name/username contains' },
+          { name: 'online', in: 'query', schema: { type: 'string', enum: ['true', 'false'] } },
+          { name: 'page', in: 'query', schema: { type: 'integer', minimum: 1, default: 1 } },
+          { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 100, default: 20 } },
+        ],
+        responses: {
+          '200': { description: '{ friends: FriendListItem[], page, limit, total, totalPages }' },
+          '401': { description: 'Missing or invalid token' },
+        },
+      },
+    },
+    '/friends/counts': {
+      get: {
+        tags: ['friends'],
+        summary: 'Badge counts',
+        operationId: 'friendCounts',
+        security: [{ bearerAuth: [] }],
+        responses: { '200': { description: '{ friends, incomingRequests, outgoingRequests, unseenRequests }' } },
+      },
+    },
+    '/friends/status/{userId}': {
+      get: {
+        tags: ['friends'],
+        summary: 'My relation to a user (profile button)',
+        operationId: 'friendStatus',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'userId', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
+        responses: {
+          '200': {
+            description:
+              '{ userId, status: none|friends|request_sent|request_received|blocked|unavailable|self, requestId, friendsSince, mutualFriends }',
+          },
+          '404': { description: 'User not found' },
+        },
+      },
+    },
+    '/friends/mutual/{userId}': {
+      get: {
+        tags: ['friends'],
+        summary: 'Mutual friends count with a user',
+        operationId: 'friendMutual',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'userId', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
+        responses: { '200': { description: '{ userId, mutualFriends }' } },
+      },
+    },
+    '/friends/{userId}': {
+      delete: {
+        tags: ['friends'],
+        summary: 'Unfriend (both sides, idempotent)',
+        operationId: 'unfriend',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'userId', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
+        responses: { '200': { description: '{ status: "none", removed }' } },
+      },
+    },
+    '/friends/requests': {
+      post: {
+        tags: ['friends'],
+        summary: 'Send a friend request (auto-accepts when they already asked you)',
+        operationId: 'sendFriendRequest',
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: { type: 'object', required: ['userId'], properties: { userId: { type: 'integer', minimum: 1 } } },
+            },
+          },
+        },
+        responses: {
+          '201': { description: '{ status: "request_sent", autoAccepted: false, request, friend: null }' },
+          '200': { description: '{ status: "friends", autoAccepted: true, request: null, friend }' },
+          '400': { description: 'Self request / validation' },
+          '403': { description: 'FRIEND_REQUEST_NOT_ALLOWED (block either way, or admin account)' },
+          '404': { description: 'User not found' },
+          '409': { description: 'ALREADY_FRIENDS or FRIEND_REQUEST_EXISTS' },
+          '429': { description: 'FRIEND_REQUEST_COOLDOWN — details.retryAt' },
+        },
+      },
+    },
+    '/friends/requests/incoming': {
+      get: {
+        tags: ['friends'],
+        summary: 'Pending requests sent to me (newest first)',
+        operationId: 'incomingFriendRequests',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'page', in: 'query', schema: { type: 'integer', minimum: 1, default: 1 } },
+          { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 100, default: 20 } },
+        ],
+        responses: { '200': { description: '{ requests: [{ id, user, createdAt, seen }], page, limit, total, totalPages }' } },
+      },
+    },
+    '/friends/requests/outgoing': {
+      get: {
+        tags: ['friends'],
+        summary: 'Pending requests I sent (newest first)',
+        operationId: 'outgoingFriendRequests',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'page', in: 'query', schema: { type: 'integer', minimum: 1, default: 1 } },
+          { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 100, default: 20 } },
+        ],
+        responses: { '200': { description: '{ requests: [{ id, user, createdAt, seen }], page, limit, total, totalPages }' } },
+      },
+    },
+    '/friends/requests/seen': {
+      post: {
+        tags: ['friends'],
+        summary: 'Mark all incoming requests as seen (clears the badge)',
+        operationId: 'markFriendRequestsSeen',
+        security: [{ bearerAuth: [] }],
+        responses: { '200': { description: '{ updated }' } },
+      },
+    },
+    '/friends/requests/{userId}/accept': {
+      post: {
+        tags: ['friends'],
+        summary: 'Accept the pending request FROM userId (recipient only)',
+        operationId: 'acceptFriendRequest',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'userId', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
+        responses: { '200': { description: '{ status: "friends", friend }' }, '404': { description: 'No pending request' } },
+      },
+    },
+    '/friends/requests/{userId}/decline': {
+      post: {
+        tags: ['friends'],
+        summary: 'Decline the pending request FROM userId (recipient only)',
+        operationId: 'declineFriendRequest',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'userId', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
+        responses: { '200': { description: '{ status: "none", requestId }' }, '404': { description: 'No pending request' } },
+      },
+    },
+    '/friends/requests/{userId}': {
+      delete: {
+        tags: ['friends'],
+        summary: 'Cancel my pending request TO userId (sender only)',
+        operationId: 'cancelFriendRequest',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'userId', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
+        responses: { '200': { description: '{ status: "none", requestId }' }, '404': { description: 'No pending request' } },
+      },
+    },
+    // ---- presence ----
+    '/presence': {
+      get: {
+        tags: ['presence'],
+        summary: 'Online / last seen for connected members (?userIds=1,2,3)',
+        operationId: 'getPresence',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'userIds', in: 'query', required: true, schema: { type: 'string', example: '12,25' } }],
+        responses: { '200': { description: '{ statuses: [{ userId, online, lastSeenAt }] }' } },
+      },
+    },
   },
   components: {
     securitySchemes: {
@@ -1186,6 +1850,7 @@ export const openApiDocument = {
     schemas: {
       RegisterRequest: {
         type: 'object',
+        description: 'Creates a member account; any submitted role field is ignored.',
         required: [
           'firstName',
           'lastName',
@@ -1205,7 +1870,6 @@ export const openApiDocument = {
           sex: { type: 'string', enum: ['male', 'female'] },
           dob: { type: 'string', format: 'date', description: 'YYYY-MM-DD, must be 18+' },
           countryCode: { type: 'string', minLength: 2, maxLength: 2, example: 'IN' },
-          role: { type: 'string', enum: ['member', 'guide'], default: 'member' },
           captchaToken: { type: 'string' },
         },
       },
@@ -1368,66 +2032,140 @@ export const openApiDocument = {
       },
       PostCreateRequest: {
         type: 'object',
-        required: ['title', 'description', 'publishedDate'],
+        required: ['description'],
+        description:
+          'type story (default): title + publishedDate required, description ≤ 20000. type status: title optional, description ≤ 5000, publishedDate defaults to today. imageUrl strings are rejected — upload the file.',
         properties: {
-          title: { type: 'string', maxLength: 300, example: 'My Madurai temple tour' },
+          type: { type: 'string', enum: ['story', 'status'], default: 'story' },
+          visibility: { type: 'string', enum: ['public', 'friends', 'private'], default: 'public' },
+          title: { type: ['string', 'null'], maxLength: 300, example: 'My Madurai temple tour' },
           description: { type: 'string', maxLength: 20000 },
-          imageUrl: { type: 'string', format: 'uri', maxLength: 500 },
           publishedDate: { type: 'string', format: 'date', example: '2026-11-19' },
         },
       },
       PostUpdateRequest: {
         type: 'object',
-        description: 'Same shape as PostCreateRequest; every field optional',
+        description: 'Every field optional; type cannot change. A story cannot set title to null.',
+        properties: {
+          visibility: { type: 'string', enum: ['public', 'friends', 'private'] },
+          title: { type: ['string', 'null'], maxLength: 300 },
+          description: { type: 'string', maxLength: 20000 },
+          publishedDate: { type: 'string', format: 'date' },
+          imageUrl: { type: 'null', description: 'null removes the image' },
+        },
       },
       CommentCreateRequest: {
         type: 'object',
         required: ['comment'],
+        properties: {
+          comment: { type: 'string', maxLength: 2000 },
+          parentId: { type: 'integer', description: 'Reply to this comment' },
+        },
+      },
+      CommentUpdateRequest: {
+        type: 'object',
+        required: ['comment'],
         properties: { comment: { type: 'string', maxLength: 2000 } },
+      },
+      PostReportRequest: {
+        type: 'object',
+        required: ['reason'],
+        properties: {
+          reason: {
+            type: 'string',
+            enum: ['spam', 'harassment', 'hate', 'nudity', 'violence', 'scam', 'misinformation', 'other'],
+          },
+          note: { type: ['string', 'null'], maxLength: 500 },
+        },
+      },
+      PostReportStatusRequest: {
+        type: 'object',
+        required: ['status'],
+        properties: { status: { type: 'string', enum: ['open', 'reviewed', 'dismissed', 'actioned'] } },
+      },
+      PostAuthor: {
+        type: 'object',
+        properties: {
+          id: { type: 'integer' },
+          firstName: { type: ['string', 'null'] },
+          lastName: { type: ['string', 'null'] },
+          username: { type: ['string', 'null'] },
+          role: { type: 'string', enum: ['member', 'guide', 'admin'] },
+          profileImage: { type: ['string', 'null'] },
+        },
       },
       Post: {
         type: 'object',
-        required: ['id', 'title', 'description', 'readingTimeMin', 'publishedDate', 'author'],
+        required: ['id', 'type', 'visibility', 'description', 'readingTimeMin', 'publishedDate', 'author'],
         properties: {
           id: { type: 'integer' },
-          title: { type: 'string' },
+          type: { type: 'string', enum: ['story', 'status'] },
+          visibility: { type: 'string', enum: ['public', 'friends', 'private'] },
+          title: { type: ['string', 'null'], description: 'null for status posts without a title' },
           description: { type: 'string' },
           imageUrl: { type: ['string', 'null'] },
-          readingTimeMin: {
-            type: 'integer',
-            description: 'Auto-calculated estimate (~200 words/min)',
-          },
+          readingTimeMin: { type: 'integer', description: 'Auto-calculated estimate (~200 words/min)' },
           publishedDate: { type: 'string', format: 'date' },
           createdAt: { type: 'string', format: 'date-time' },
           updatedAt: { type: 'string', format: 'date-time' },
-          author: {
-            type: 'object',
-            properties: {
-              id: { type: 'integer' },
-              firstName: { type: ['string', 'null'] },
-              lastName: { type: ['string', 'null'] },
-            },
-          },
+          author: { $ref: '#/components/schemas/PostAuthor' },
           commentCount: { type: 'integer' },
+          likeCount: { type: 'integer' },
+          isLiked: { type: 'boolean' },
+          isSaved: { type: 'boolean' },
+          isOwner: { type: 'boolean' },
         },
       },
       Comment: {
         type: 'object',
-        required: ['id', 'postId', 'comment', 'author'],
+        required: ['id', 'postId', 'comment'],
         properties: {
           id: { type: 'integer' },
           postId: { type: 'integer' },
+          parentId: { type: ['integer', 'null'] },
           comment: { type: 'string' },
+          isDeleted: { type: 'boolean', description: 'Soft-deleted parent kept for its replies' },
           createdAt: { type: 'string', format: 'date-time' },
           updatedAt: { type: 'string', format: 'date-time' },
           author: {
-            type: 'object',
-            properties: {
-              id: { type: 'integer' },
-              firstName: { type: ['string', 'null'] },
-              lastName: { type: ['string', 'null'] },
-            },
+            oneOf: [{ $ref: '#/components/schemas/PostAuthor' }, { type: 'null' }],
           },
+          likeCount: { type: 'integer' },
+          isLiked: { type: 'boolean' },
+          replyCount: { type: 'integer' },
+          replies: {
+            type: 'array',
+            items: { $ref: '#/components/schemas/Comment' },
+            description: 'First replies (top-level comments in the list only)',
+          },
+        },
+      },
+      PostReport: {
+        type: 'object',
+        properties: {
+          id: { type: 'integer' },
+          postId: { type: 'integer' },
+          reporterId: { type: 'integer' },
+          reason: { type: 'string' },
+          note: { type: ['string', 'null'] },
+          status: { type: 'string', enum: ['open', 'reviewed', 'dismissed', 'actioned'] },
+          reviewedBy: { type: ['integer', 'null'] },
+          reviewedAt: { type: ['string', 'null'], format: 'date-time' },
+          createdAt: { type: 'string', format: 'date-time' },
+          reporter: { type: 'object' },
+          post: { type: 'object' },
+        },
+      },
+      LikeResponse: {
+        type: 'object',
+        required: ['success', 'data', 'meta'],
+        properties: {
+          success: { type: 'boolean', const: true },
+          data: {
+            type: 'object',
+            properties: { isLiked: { type: 'boolean' }, likeCount: { type: 'integer' } },
+          },
+          meta: { $ref: '#/components/schemas/ResponseMeta' },
         },
       },
       PostResponse: {
@@ -1475,6 +2213,51 @@ export const openApiDocument = {
             type: 'object',
             properties: {
               comments: { type: 'array', items: { $ref: '#/components/schemas/Comment' } },
+              page: { type: 'integer' },
+              limit: { type: 'integer' },
+              total: { type: 'integer' },
+              totalPages: { type: 'integer' },
+            },
+          },
+          meta: { $ref: '#/components/schemas/ResponseMeta' },
+        },
+      },
+      ReplyListResponse: {
+        type: 'object',
+        required: ['success', 'data', 'meta'],
+        properties: {
+          success: { type: 'boolean', const: true },
+          data: {
+            type: 'object',
+            properties: {
+              replies: { type: 'array', items: { $ref: '#/components/schemas/Comment' } },
+              page: { type: 'integer' },
+              limit: { type: 'integer' },
+              total: { type: 'integer' },
+              totalPages: { type: 'integer' },
+            },
+          },
+          meta: { $ref: '#/components/schemas/ResponseMeta' },
+        },
+      },
+      PostReportResponse: {
+        type: 'object',
+        required: ['success', 'data', 'meta'],
+        properties: {
+          success: { type: 'boolean', const: true },
+          data: { $ref: '#/components/schemas/PostReport' },
+          meta: { $ref: '#/components/schemas/ResponseMeta' },
+        },
+      },
+      PostReportListResponse: {
+        type: 'object',
+        required: ['success', 'data', 'meta'],
+        properties: {
+          success: { type: 'boolean', const: true },
+          data: {
+            type: 'object',
+            properties: {
+              reports: { type: 'array', items: { $ref: '#/components/schemas/PostReport' } },
               page: { type: 'integer' },
               limit: { type: 'integer' },
               total: { type: 'integer' },
@@ -1536,6 +2319,142 @@ export const openApiDocument = {
             type: 'object',
             properties: {
               connections: { type: 'array', items: { $ref: '#/components/schemas/Connection' } },
+              page: { type: 'integer' },
+              limit: { type: 'integer' },
+              total: { type: 'integer' },
+              totalPages: { type: 'integer' },
+            },
+          },
+          meta: { $ref: '#/components/schemas/ResponseMeta' },
+        },
+      },
+      GuideBookingCreateRequest: {
+        type: 'object',
+        required: ['guideId', 'startDate', 'endDate'],
+        properties: {
+          guideId: { type: 'integer', minimum: 1, description: 'Published guide user id' },
+          startDate: { type: 'string', format: 'date', example: '2027-01-10' },
+          endDate: { type: 'string', format: 'date', example: '2027-01-12' },
+          travelers: { type: 'integer', minimum: 1, maximum: 50, default: 1 },
+          meetingPoint: { type: 'string', maxLength: 160, example: 'Ubud, Bali' },
+          message: { type: 'string', maxLength: 2000 },
+        },
+      },
+      GuideBooking: {
+        type: 'object',
+        properties: {
+          id: { type: 'integer' },
+          member: { $ref: '#/components/schemas/ConnectionParty' },
+          guide: { $ref: '#/components/schemas/ConnectionParty' },
+          memberId: { type: 'integer' },
+          guideId: { type: 'integer' },
+          startDate: { type: 'string', format: 'date' },
+          endDate: { type: 'string', format: 'date' },
+          travelers: { type: 'integer' },
+          meetingPoint: { type: ['string', 'null'] },
+          message: { type: ['string', 'null'] },
+          status: { type: 'string', enum: ['pending', 'accepted', 'declined', 'cancelled'] },
+          requestedAt: { type: 'string', format: 'date-time' },
+          respondedAt: { type: ['string', 'null'], format: 'date-time' },
+          createdAt: { type: 'string', format: 'date-time' },
+          updatedAt: { type: 'string', format: 'date-time' },
+        },
+      },
+      GuideBookingResponse: {
+        type: 'object',
+        required: ['success', 'data', 'meta'],
+        properties: {
+          success: { type: 'boolean', const: true },
+          data: { $ref: '#/components/schemas/GuideBooking' },
+          meta: { $ref: '#/components/schemas/ResponseMeta' },
+        },
+      },
+      GuideBookingListResponse: {
+        type: 'object',
+        required: ['success', 'data', 'meta'],
+        properties: {
+          success: { type: 'boolean', const: true },
+          data: {
+            type: 'object',
+            properties: {
+              bookings: { type: 'array', items: { $ref: '#/components/schemas/GuideBooking' } },
+              page: { type: 'integer' },
+              limit: { type: 'integer' },
+              total: { type: 'integer' },
+              totalPages: { type: 'integer' },
+            },
+          },
+          meta: { $ref: '#/components/schemas/ResponseMeta' },
+        },
+      },
+      GuideReviewCreateRequest: {
+        type: 'object',
+        required: ['bookingId', 'rating'],
+        properties: {
+          bookingId: { type: 'integer', minimum: 1, description: 'Accepted booking that qualifies this review' },
+          rating: { type: 'integer', minimum: 1, maximum: 5, example: 5 },
+          comment: { type: 'string', maxLength: 2000 },
+        },
+      },
+      GuideReviewUpdateRequest: {
+        type: 'object',
+        description: 'At least one field is required. comment may be null to clear it.',
+        properties: {
+          rating: { type: 'integer', minimum: 1, maximum: 5 },
+          comment: { type: ['string', 'null'], maxLength: 2000 },
+        },
+      },
+      GuideReviewAuthor: {
+        type: 'object',
+        properties: {
+          id: { type: 'integer' },
+          firstName: { type: 'string' },
+          lastName: { type: 'string' },
+        },
+      },
+      GuideReview: {
+        type: 'object',
+        properties: {
+          id: { type: 'integer' },
+          guideId: { type: 'integer' },
+          rating: { type: 'integer', minimum: 1, maximum: 5 },
+          comment: { type: ['string', 'null'] },
+          member: { $ref: '#/components/schemas/GuideReviewAuthor' },
+          createdAt: { type: 'string', format: 'date-time' },
+          updatedAt: { type: 'string', format: 'date-time' },
+        },
+      },
+      GuideReviewResponse: {
+        type: 'object',
+        required: ['success', 'data', 'meta'],
+        properties: {
+          success: { type: 'boolean', const: true },
+          data: { $ref: '#/components/schemas/GuideReview' },
+          meta: { $ref: '#/components/schemas/ResponseMeta' },
+        },
+      },
+      GuideReviewDeleteResponse: {
+        type: 'object',
+        required: ['success', 'data', 'meta'],
+        properties: {
+          success: { type: 'boolean', const: true },
+          data: {
+            type: 'object',
+            required: ['deleted'],
+            properties: { deleted: { type: 'boolean', const: true } },
+          },
+          meta: { $ref: '#/components/schemas/ResponseMeta' },
+        },
+      },
+      GuideReviewListResponse: {
+        type: 'object',
+        required: ['success', 'data', 'meta'],
+        properties: {
+          success: { type: 'boolean', const: true },
+          data: {
+            type: 'object',
+            properties: {
+              reviews: { type: 'array', items: { $ref: '#/components/schemas/GuideReview' } },
               page: { type: 'integer' },
               limit: { type: 'integer' },
               total: { type: 'integer' },
@@ -1660,7 +2579,7 @@ export const openApiDocument = {
           profileImage: { type: ['object', 'null'], properties: { url: { type: 'string' } } },
           coverImage: { type: ['object', 'null'], properties: { url: { type: 'string' } } },
           verificationStatus: { type: 'string', enum: ['unverified', 'pending', 'verified', 'rejected'] },
-          rating: { type: ['number', 'null'], description: 'null until the reviews module exists' },
+          rating: { type: ['number', 'null'], description: 'Average published-review rating, rounded to one decimal; null when there are no reviews' },
           reviewCount: { type: 'integer' },
         },
       },

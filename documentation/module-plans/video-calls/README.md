@@ -24,3 +24,7 @@ VideoSDK API key embedded in page source · meeting URL with participant ids in 
 legacy Flash webcam (`webcam/`, `ScriptCam-master/`, `ajax/updateStratus.php`) and unused `php/signaling.php`.
 
 **Decision needed:** confirm the 60-second limit is intended (looks like a trial limit).
+
+## Status: implemented (2026-12-02), base path `/calls`, WebRTC + Socket.io signaling (VideoSDK.live dropped)
+
+See `documentation/chat-and-calls.md` for the REST endpoints, Socket.io events and DB tables.

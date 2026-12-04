@@ -1,3 +1,5 @@
+import type { CardFriendStatus } from './friend.types.js';
+
 /**
  * Member profile — the legacy account-page sections (Profile, Location,
  * Visited Countries, Country I am Visiting Now) unified into one API
@@ -82,6 +84,8 @@ export interface MemberDiscoveryCard {
   traits: string[];
   /** Heart-button state — true when the requesting user favourited this card. */
   isFavorite: boolean;
+  /** Viewer's friend relation to this member ('none' for guests). */
+  friendStatus: CardFriendStatus;
 }
 
 export interface NamedOption {
@@ -235,6 +239,8 @@ export interface PublicMemberProfile extends Omit<PersonalProfile, 'dob'> {
   visitingCountries: CountryRef[];
   /** True when the requesting user favourited this member. */
   isFavorite: boolean;
+  /** Viewer's friend relation to this member ('none' for guests). */
+  friendStatus: CardFriendStatus;
 }
 
 /** One card in the public newest-members listing (homepage). */

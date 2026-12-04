@@ -5,6 +5,7 @@ import { env } from './config/env.config.js';
 import { databaseClient } from './database/client.js';
 import { configureTokenVerifier } from './middleware/auth.middleware.js';
 import { verifyAccessToken } from './services/jwt.service.js';
+import { createSocketServer } from './realtime/socket-server.js';
 
 // Plug the real JWT verifier into the auth middleware seam.
 configureTokenVerifier(verifyAccessToken);
@@ -32,6 +33,10 @@ const server: Server = app.listen(appConfig.port, () => {
   }
 });
 
+// Socket.io (chat, presence, call signaling) shares the HTTP server and port.
+const io = createSocketServer(server);
+console.info(`Socket.io ready on ws://localhost:${appConfig.port}/socket.io`);
+
 server.on('error', (error: NodeJS.ErrnoException) => {
   if (error.code === 'EADDRINUSE') console.error(`Port ${appConfig.port} is already in use`);
   else console.error('Server failed to start:', error);
@@ -51,6 +56,7 @@ function shutdown(signal: NodeJS.Signals) {
   }, appConfig.shutdownTimeoutMs);
   forceExit.unref();
 
+  io.disconnectSockets(true);
   server.close(async (error) => {
     if (error) {
       console.error('Error while closing server:', error);

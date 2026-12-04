@@ -1,59 +1,173 @@
-/** Travel posts + comments domain types. */
+/** Travel posts + comments domain types (v2: types, visibility, replies, likes, saves, reports). */
 
-export interface PostRecord {
+export const POST_TYPES = ['story', 'status'] as const;
+export type PostType = (typeof POST_TYPES)[number];
+
+export const POST_VISIBILITIES = ['public', 'friends', 'private'] as const;
+export type PostVisibility = (typeof POST_VISIBILITIES)[number];
+
+export const REPORT_REASONS = [
+  'spam',
+  'harassment',
+  'hate',
+  'nudity',
+  'violence',
+  'scam',
+  'misinformation',
+  'other',
+] as const;
+export type ReportReason = (typeof REPORT_REASONS)[number];
+
+export const REPORT_STATUSES = ['open', 'reviewed', 'dismissed', 'actioned'] as const;
+export type ReportStatus = (typeof REPORT_STATUSES)[number];
+
+export const COMMENT_SORTS = ['oldest', 'newest'] as const;
+export type CommentSort = (typeof COMMENT_SORTS)[number];
+
+/** Limits per post type. */
+export const POST_LIMITS = {
+  titleMax: 300,
+  storyDescriptionMax: 20_000,
+  statusDescriptionMax: 5_000,
+  commentMax: 2_000,
+  reportNoteMax: 500,
+} as const;
+
+/** Who is asking. `null` id = guest. Admins bypass visibility (moderation). */
+export interface PostViewer {
+  id: number | null;
+  isAdmin: boolean;
+}
+
+/** Public author card embedded in posts and comments. */
+export interface PostAuthor {
+  id: number;
+  firstName: string | null;
+  lastName: string | null;
+  username: string | null;
+  role: 'member' | 'guide' | 'admin';
+  profileImage: string | null;
+}
+
+/** Bare post row used for ownership / visibility rules. */
+export interface PostCore {
   id: number;
   userId: number;
-  title: string;
-  description: string;
+  type: PostType;
+  visibility: PostVisibility;
   imageUrl: string | null;
+}
+
+export interface PostRecord extends PostCore {
+  title: string | null;
+  description: string;
   publishedDate: string;
   readingTimeMin: number;
   createdAt: string;
   updatedAt: string;
-  /** Joined from `user` — may be null if the author row was removed. */
-  authorFirstName: string | null;
-  authorLastName: string | null;
+  author: PostAuthor;
   commentCount: number;
+  likeCount: number;
+  isLiked: boolean;
+  isSaved: boolean;
 }
 
 export interface CommentRecord {
   id: number;
   postId: number;
+  parentId: number | null;
   userId: number;
   comment: string;
+  isDeleted: boolean;
   createdAt: string;
   updatedAt: string;
-  authorFirstName: string | null;
-  authorLastName: string | null;
+  author: PostAuthor;
+  likeCount: number;
+  isLiked: boolean;
+  replyCount: number;
 }
 
 export interface CreatePostInput {
-  title: string;
+  type: PostType;
+  visibility: PostVisibility;
+  title: string | null;
   description: string;
-  imageUrl?: string;
   publishedDate: string;
 }
 
-export type UpdatePostInput = Partial<CreatePostInput>;
+/** Validated create payload (story: title + publishedDate guaranteed by the validator). */
+export interface CreatePostRequest {
+  type: PostType;
+  visibility: PostVisibility;
+  title?: string | null | undefined;
+  description: string;
+  publishedDate?: string | undefined;
+}
+
+export interface UpdatePostInput {
+  title?: string | null;
+  description?: string;
+  publishedDate?: string;
+  visibility?: PostVisibility;
+  /** Only `null` is accepted (remove the image); new images go through the upload endpoint. */
+  imageUrl?: null;
+}
+
+export interface PostListFilters {
+  userId?: number | undefined;
+  type?: PostType | undefined;
+  /** `friends` = only posts by the viewer's friends. */
+  feed?: 'all' | 'friends' | undefined;
+  /** Only posts saved by this user (GET /posts/saved). */
+  savedBy?: number | undefined;
+}
 
 export interface PostResult {
   id: number;
-  title: string;
+  type: PostType;
+  visibility: PostVisibility;
+  title: string | null;
   description: string;
   imageUrl: string | null;
   readingTimeMin: number;
   publishedDate: string;
   createdAt: string;
   updatedAt: string;
-  author: { id: number; firstName: string | null; lastName: string | null };
+  author: PostAuthor;
   commentCount: number;
+  likeCount: number;
+  isLiked: boolean;
+  isSaved: boolean;
+  isOwner: boolean;
 }
 
 export interface CommentResult {
   id: number;
   postId: number;
+  parentId: number | null;
   comment: string;
+  isDeleted: boolean;
   createdAt: string;
   updatedAt: string;
-  author: { id: number; firstName: string | null; lastName: string | null };
+  /** null for a soft-deleted comment. */
+  author: PostAuthor | null;
+  likeCount: number;
+  isLiked: boolean;
+  replyCount: number;
+  /** First replies (oldest first) — only on top-level comments in the comments list. */
+  replies?: CommentResult[];
+}
+
+export interface PostReportRecord {
+  id: number;
+  postId: number;
+  reporterId: number;
+  reason: ReportReason;
+  note: string | null;
+  status: ReportStatus;
+  reviewedBy: number | null;
+  reviewedAt: string | null;
+  createdAt: string;
+  reporter: { id: number; firstName: string | null; lastName: string | null };
+  post: { id: number; userId: number; title: string | null; excerpt: string };
 }

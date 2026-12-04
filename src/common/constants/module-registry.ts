@@ -171,8 +171,9 @@ export const MODULES = [
   {
     name: 'friends',
     basePath: '/friends',
-    status: 'planned',
-    summary: 'Friend requests (send/accept/decline), friend list with online status, unfriend.',
+    status: 'implemented',
+    summary:
+      'Friend requests between any two active members/guides (send, accept, decline, cancel; reverse request auto-accepts; 24h re-send cooldown after a decline), private friend list with live online status, unfriend (both sides), status/mutual count per user, badge counts and seen flag. Realtime friend:* events over Socket.io. Friendships open chat, calls and presence like an accepted guide connection; a block removes the friendship. Tables friendships + friend_requests; legacy friend_request + user.friends CSV copied by npm run friends:migrate-legacy.',
     legacyFiles: [
       'add-friend.php',
       'accept-friend.php',
@@ -196,18 +197,18 @@ export const MODULES = [
   {
     name: 'chat',
     basePath: '/chat',
-    status: 'planned',
+    status: 'implemented',
     summary:
-      'Real-time one-to-one text chat with smilies (legacy: AJAX polling). Will move to WebSockets (src/realtime).',
+      'Real-time 1:1 chat between connected members over Socket.io (src/realtime): conversations, cursor-paged history, delivered/read receipts, typing, delete-for-me, unread counts, blocks. Merges legacy chat + private messages into one conversation model.',
     legacyFiles: ['chat.php', 'ajax/chat-script_page.php', 'js/chat-functions.js'],
     legacyTables: ['chat', 'smilies'],
   },
   {
     name: 'video-calls',
-    basePath: '/video-calls',
-    status: 'planned',
+    basePath: '/calls',
+    status: 'implemented',
     summary:
-      'One-to-one video call invitations and meeting lifecycle (Join → Expired) via VideoSDK.live.',
+      'One-to-one WebRTC audio/video calls: Socket.io signaling (invite/ring/accept/reject/cancel/end/busy/timeout + SDP/ICE relay), ICE server config (STUN + optional TURN), call logs and history. Replaces VideoSDK.live.',
     legacyFiles: [
       'video_chat.php',
       'video-call.php (incoming call list)',
@@ -227,9 +228,9 @@ export const MODULES = [
   {
     name: 'presence',
     basePath: '/presence',
-    status: 'planned',
+    status: 'implemented',
     summary:
-      'Online/offline status and visitor/member counters (legacy: 5-minute activity window).',
+      'Online/offline from open Socket.io connections + persisted last seen; visible only to connected members.',
     legacyFiles: ['php/php.inc.php#online_user_check', 'php/php.inc.php#get_online_users'],
     legacyTables: ['online_users'],
   },
@@ -259,7 +260,8 @@ export const MODULES = [
     name: 'posts',
     basePath: '/posts',
     status: 'implemented',
-    summary: 'Travel posts with one image + comments. Owner-or-admin edit/delete; auto reading-time.',
+    summary:
+      'Stories + statuses with public/friends/private visibility, one uploaded image, likes, saves, reports and one-level comment replies. Owner-or-admin edit/delete; auto reading-time.',
     legacyFiles: ['user-posts1.php', 'user-posts-add.php', 'user-posts-details.php'],
     legacyTables: ['user_posts', 'user_posts_comments', 'posts', 'post_comments'],
   },
@@ -313,6 +315,24 @@ export const MODULES = [
       'Guide self-service profile — view/upsert own profile (headline, areas, languages, rates, preferences), cover photo upload. verification/profile status backend-managed.',
     legacyFiles: [],
     legacyTables: ['guide_profiles'],
+  },
+  {
+    name: 'guide-bookings',
+    basePath: '/guide-bookings',
+    status: 'implemented',
+    summary:
+      'Member → guide booking requests for a date range; guides accept or decline, members can cancel. Includes party-safe list/detail endpoints.',
+    legacyFiles: [],
+    legacyTables: ['guide_bookings'],
+  },
+  {
+    name: 'guide-reviews',
+    basePath: '/guide-reviews',
+    status: 'implemented',
+    summary:
+      'Booking-qualified member reviews for guides. Public guide review lists, author-owned update/delete, and aggregate guide ratings.',
+    legacyFiles: [],
+    legacyTables: ['guide_reviews'],
   },
   {
     name: 'reference-data',

@@ -19,7 +19,11 @@
     "format:check": "prettier --check .",
     "test": "vitest run",
     "test:watch": "vitest",
-    "verify": "npm run typecheck && npm run lint && npm run test && npm run build"
+    "verify": "npm run typecheck && npm run lint && npm run test && npm run build",
+    "friends:migrate-legacy": "tsx src/scripts/migrate-legacy-friends.ts",
+    "friends:migrate-legacy:dist": "node dist/scripts/migrate-legacy-friends.js",
+    "posts:migrate-legacy": "tsx src/scripts/migrate-legacy-posts.ts",
+    "posts:migrate-legacy:dist": "node dist/scripts/migrate-legacy-posts.js"
   },
   "dependencies": {
     "@node-rs/argon2": "^2.2.2",
@@ -33,6 +37,7 @@
     "multer": "^2.5.0",
     "mysql2": "^3.24.6",
     "nodemailer": "^10.6.0",
+    "socket.io": "^4.8.4",
     "swagger-ui-express": "5.0.1",
     "zod": "4.6.7"
   },
@@ -49,6 +54,7 @@
     "eslint": "10.14.0",
     "globals": "17.14.0",
     "prettier": "3.9.10",
+    "socket.io-client": "^4.8.4",
     "supertest": "7.3.1",
     "tsx": "4.23.15",
     "typescript": "6.0.3",

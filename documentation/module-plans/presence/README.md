@@ -17,3 +17,7 @@ WebSocket connections, with a heartbeat fallback for REST-only clients.
 
 B-14 visitor key = `ip2long(REMOTE_ADDR)` (members behind the same NAT collide; IPv6 breaks; values overflow
 `int` to 2147483647) · cleanup query on every request · `online_users1` / `online_users_hold` unused tables.
+
+## Status: implemented (2026-12-02)
+
+See `documentation/chat-and-calls.md` for the REST endpoints, Socket.io events and DB tables.

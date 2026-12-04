@@ -30,6 +30,14 @@ export function configureTokenVerifier(verifier: TokenVerifier): void {
   tokenVerifier = verifier;
 }
 
+/**
+ * Verifies a raw access token with the configured verifier. Used by the
+ * Socket.io handshake so sockets and REST share exactly one JWT check.
+ */
+export async function verifyToken(token: string): Promise<AuthUser> {
+  return tokenVerifier(token);
+}
+
 /** Requires a valid `Authorization: Bearer <token>` and sets `req.user`. */
 export const requireAuth: RequestHandler = async (req, _res, next) => {
   const header = req.get('Authorization');

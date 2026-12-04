@@ -19,11 +19,16 @@ const defaultOrigins = [
 
 const allowedOrigins = new Set([...defaultOrigins, ...env.CORS_ORIGINS]);
 
+/** Shared by Express CORS and the Socket.io handshake so both allow the same origins. */
+export function isOriginAllowed(origin: string | undefined): boolean {
+  return !origin || allowedOrigins.has(origin);
+}
+
 export const corsOptions: CorsOptions = {
   origin(origin, callback) {
     // Requests without an Origin header (mobile apps, curl, server-to-server)
     // are not subject to browser CORS and are allowed through.
-    if (!origin || allowedOrigins.has(origin)) {
+    if (isOriginAllowed(origin)) {
       callback(null, true);
       return;
     }
