@@ -1,6 +1,7 @@
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
+import { registerSchema } from '../src/validators/auth.validation.js';
 
 /**
  * API-level auth tests. No DATABASE_URL in the test env, so these cover
@@ -18,7 +19,6 @@ const validBody = {
   sex: 'male',
   dob: '1998-05-14',
   countryCode: 'IN',
-  role: 'guide',
 };
 
 describe('GET /api/v1/auth', () => {
@@ -59,11 +59,11 @@ describe('POST /api/v1/auth/register validation', () => {
     expect(res.status).toBe(400);
   });
 
-  it('rejects role=admin — it is not self-assignable', async () => {
-    const res = await request(app)
-      .post('/api/v1/auth/register')
-      .send({ ...validBody, role: 'admin' });
-    expect(res.status).toBe(400);
+  it('ignores a submitted role so registration always creates a member', () => {
+    const result = registerSchema.safeParse({ ...validBody, role: 'admin' });
+
+    expect(result.success).toBe(true);
+    if (result.success) expect(result.data).not.toHaveProperty('role');
   });
 });
 

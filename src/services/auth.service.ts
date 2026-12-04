@@ -3,7 +3,7 @@ import { hash as argonHash, verify as argonVerify } from '@node-rs/argon2';
 import { SignJWT, jwtVerify } from 'jose';
 import { ERROR_CODES } from '../common/constants/error-codes.constants.js';
 import { HTTP_STATUS } from '../common/constants/http-status.constants.js';
-import type { RegistrableRole } from '../common/constants/auth.constants.js';
+import { USER_ROLES, type RegistrableRole } from '../common/constants/auth.constants.js';
 import { AppError } from '../common/errors/app-error.js';
 import { appConfig } from '../config/app.config.js';
 import { env } from '../config/env.config.js';
@@ -235,7 +235,7 @@ export function createAuthService({
         sexCode: input.sex === 'male' ? 1 : 2,
         dobEpoch: Math.floor(new Date(input.dob).getTime() / 1000),
         countryId,
-        role: input.role,
+        role: USER_ROLES.MEMBER,
         registeredIp: ip ?? null,
       });
       const token = await createOneTimeToken(user.id, 'activation', ACTIVATION_TOKEN_TTL_MS);

@@ -1850,6 +1850,7 @@ export const openApiDocument = {
     schemas: {
       RegisterRequest: {
         type: 'object',
+        description: 'Creates a member account; any submitted role field is ignored.',
         required: [
           'firstName',
           'lastName',
@@ -1869,7 +1870,6 @@ export const openApiDocument = {
           sex: { type: 'string', enum: ['male', 'female'] },
           dob: { type: 'string', format: 'date', description: 'YYYY-MM-DD, must be 18+' },
           countryCode: { type: 'string', minLength: 2, maxLength: 2, example: 'IN' },
-          role: { type: 'string', enum: ['member', 'guide'], default: 'member' },
           captchaToken: { type: 'string' },
         },
       },
