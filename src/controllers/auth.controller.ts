@@ -1,6 +1,5 @@
 import type { Request, Response } from 'express';
 import { HTTP_STATUS } from '../common/constants/http-status.constants.js';
-import type { RegistrableRole } from '../common/constants/auth.constants.js';
 import { AppError } from '../common/errors/app-error.js';
 import { sendSuccess } from '../common/responses/api-response.js';
 import { getCookie } from '../common/utils/cookies.js';
@@ -17,7 +16,7 @@ const body = <T>(res: Response) => res.locals.validated.body as T;
 const query = <T>(res: Response) => res.locals.validated.query as T;
 const params = <T>(res: Response) => res.locals.validated.params as T;
 
-/** Signed 10-minute JWT binding the callback to this browser (nonce + role + PKCE). */
+/** Signed 10-minute JWT binding the callback to this browser (nonce + PKCE). */
 const OAUTH_STATE_COOKIE = 'wt_oauth';
 
 function oauthFrontendUrl(): string {
@@ -53,8 +52,7 @@ export const authController = {
    */
   async oauthStart(req: Request, res: Response) {
     const { provider } = params<{ provider: OAuthProviderName }>(res);
-    const { role } = query<{ role: RegistrableRole }>(res);
-    const { url, cookie } = await authService.oauthStart(provider, role);
+    const { url, cookie } = await authService.oauthStart(provider);
     const isProd = env.NODE_ENV === 'production';
     res.cookie(OAUTH_STATE_COOKIE, cookie, {
       httpOnly: true,

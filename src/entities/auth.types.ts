@@ -1,4 +1,4 @@
-import type { RegistrableRole, UserRole } from '../common/constants/auth.constants.js';
+import type { UserRole } from '../common/constants/auth.constants.js';
 
 export type AccountStatus = 'pending' | 'active' | 'suspended' | 'deleted';
 
@@ -25,7 +25,6 @@ export interface SocialLoginInput {
   provider: 'google';
   /** Signed credential issued by the provider (Google id_token JWT). */
   idToken: string;
-  role: RegistrableRole;
 }
 
 /** Normalized identity claims after the provider token is verified server-side. */

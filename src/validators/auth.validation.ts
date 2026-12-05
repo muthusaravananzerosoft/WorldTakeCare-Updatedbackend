@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { REGISTRABLE_ROLES } from '../common/constants/auth.constants.js';
 
 const nameSchema = z
   .string()
@@ -59,14 +58,13 @@ export const loginSchema = z.object({
 });
 
 /**
- * POST /auth/social — provider-issued id token + the role chosen in the
- * signup popup. Browser-native providers only (Google); redirect-flow
- * providers (Microsoft, Apple, X) use the /oauth/:provider/* endpoints below.
+ * POST /auth/social — provider-issued id token. Browser-native providers
+ * only (Google); redirect-flow providers (Microsoft, Apple, X) use the
+ * /oauth/:provider/* endpoints below. New accounts are always members.
  */
 export const socialLoginSchema = z.object({
   provider: z.literal('google'),
   idToken: z.string().min(1, 'idToken is required'),
-  role: z.enum(REGISTRABLE_ROLES).default('member'),
 });
 
 /** GET /auth/oauth/:provider/* — the three redirect-flow providers. */
@@ -74,9 +72,8 @@ export const oauthProviderParamsSchema = z.object({
   provider: z.enum(['microsoft', 'apple', 'twitter']),
 });
 
-export const oauthStartQuerySchema = z.object({
-  role: z.enum(REGISTRABLE_ROLES).default('member'),
-});
+/** Strips unknown query params — no role is accepted at signup anymore. */
+export const oauthStartQuerySchema = z.object({});
 
 /**
  * Provider callbacks — code/state arrive in the query (Microsoft, X) or in a

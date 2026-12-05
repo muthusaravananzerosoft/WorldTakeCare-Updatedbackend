@@ -3,7 +3,7 @@ import { hash as argonHash, verify as argonVerify } from '@node-rs/argon2';
 import { SignJWT, jwtVerify } from 'jose';
 import { ERROR_CODES } from '../common/constants/error-codes.constants.js';
 import { HTTP_STATUS } from '../common/constants/http-status.constants.js';
-import { USER_ROLES, type RegistrableRole } from '../common/constants/auth.constants.js';
+import { USER_ROLES } from '../common/constants/auth.constants.js';
 import { AppError } from '../common/errors/app-error.js';
 import { appConfig } from '../config/app.config.js';
 import { env } from '../config/env.config.js';
@@ -165,7 +165,6 @@ export function createAuthService({
   async function completeSocialLogin(
     provider: string,
     profile: SocialProfile,
-    role: RegistrableRole,
     ip?: string,
   ): Promise<AuthResult> {
     if (profile.email && !profile.emailVerified) throw invalidCredentials();
@@ -193,7 +192,8 @@ export function createAuthService({
           firstName: profile.firstName.slice(0, 30) || 'Member',
           lastName: profile.lastName.slice(0, 30),
           providerUserId: profile.providerUserId,
-          role,
+          // Signup role is always member — guides are promoted separately.
+          role: USER_ROLES.MEMBER,
           registeredIp: ip ?? null,
         });
         await socials.link(user.id, provider, profile.providerUserId, {
@@ -294,26 +294,22 @@ export function createAuthService({
      */
     async socialLogin(input: SocialLoginInput, ip?: string): Promise<AuthResult> {
       const profile = await verifier.verify(input.provider, input.idToken);
-      return completeSocialLogin(input.provider, profile, input.role, ip);
+      return completeSocialLogin(input.provider, profile, ip);
     },
 
     /**
      * Server-side OAuth (Microsoft / Apple / X) — step 1. Returns the provider
-     * consent URL plus a signed, 10-minute state cookie carrying a nonce, the
-     * chosen role and the PKCE verifier (X only). The controller sets the
-     * cookie httpOnly and 302s the browser to the URL.
+     * consent URL plus a signed, 10-minute state cookie carrying a nonce and
+     * the PKCE verifier (X only). The controller sets the cookie httpOnly and
+     * 302s the browser to the URL.
      */
-    async oauthStart(
-      provider: OAuthProviderName,
-      role: RegistrableRole,
-    ): Promise<{ url: string; cookie: string }> {
+    async oauthStart(provider: OAuthProviderName): Promise<{ url: string; cookie: string }> {
       const impl = oauth[provider];
       const nonce = randomToken();
       const codeVerifier = impl.pkce ? randomBytes(48).toString('base64url') : undefined;
       const cookie = await new SignJWT({
         nonce,
         provider,
-        role,
         ...(codeVerifier ? { cv: codeVerifier } : {}),
       })
         .setProtectedHeader({ alg: 'HS256' })
@@ -370,14 +366,13 @@ export function createAuthService({
       if (!params.code) {
         throw AppError.badRequest('Missing OAuth authorization code');
       }
-      const role: RegistrableRole = claims.role === 'guide' ? 'guide' : 'member';
       const profile = await impl.exchange({
         code: params.code,
         redirectUri: oauthCallbackUri(provider),
         codeVerifier: typeof claims.cv === 'string' ? claims.cv : undefined,
         userJson: params.userJson,
       });
-      return completeSocialLogin(provider, profile, role, ip);
+      return completeSocialLogin(provider, profile, ip);
     },
 
     async refresh(refreshToken: string): Promise<AuthResult> {

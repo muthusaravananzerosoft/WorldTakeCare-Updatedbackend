@@ -480,7 +480,7 @@ describe('auth service', () => {
 });
 
 describe('social login', () => {
-  const INPUT = { provider: 'google' as const, idToken: 'id-token', role: 'guide' as const };
+  const INPUT = { provider: 'google' as const, idToken: 'id-token' };
 
   it('creates an active account and links it from a verified Google token', async () => {
     const { users, rows } = fakeUsers();
@@ -500,7 +500,7 @@ describe('social login', () => {
 
     expect(rows).toHaveLength(1);
     expect(rows[0]!.status).toBe('active'); // skips email activation
-    expect(rows[0]!.role).toBe('guide'); // role chosen in the popup
+    expect(rows[0]!.role).toBe('member'); // signup role is always member
     expect(links).toEqual([
       { userId: rows[0]!.id, provider: 'google', providerUserId: 'google-sub-123' },
     ]);
@@ -533,7 +533,7 @@ describe('social login', () => {
 
     expect(rows).toHaveLength(1); // no new user created
     expect(res.user.id).toBe(5);
-    expect(res.user.role).toBe('member'); // original role kept, not the popup's 'guide'
+    expect(res.user.role).toBe('member'); // original role kept
     expect(links[0]).toMatchObject({ userId: 5, provider: 'google' });
   });
 
@@ -636,7 +636,7 @@ describe('oauth redirect flow', () => {
 
   it('oauthStart returns the provider consent URL and a signed state cookie', async () => {
     const { svc } = makeOauthService();
-    const { url, cookie } = await svc.oauthStart('microsoft', 'guide');
+    const { url, cookie } = await svc.oauthStart('microsoft');
 
     const redirect = new URL(url);
     expect(redirect.hostname).toBe('provider.test');
@@ -647,14 +647,14 @@ describe('oauth redirect flow', () => {
     const claims = decodeJwt(cookie);
     expect(claims.iss).toBe('worldtaker-oauth');
     expect(claims.provider).toBe('microsoft');
-    expect(claims.role).toBe('guide');
+    expect(claims.role).toBeUndefined();
     expect(claims.nonce).toBe(startState(url));
     expect(claims.exp).toBeTruthy();
   });
 
   it('oauthCallback verifies state, exchanges the code and creates + links the account', async () => {
     const { svc, rows, links, exchanged } = makeOauthService();
-    const { url, cookie } = await svc.oauthStart('microsoft', 'guide');
+    const { url, cookie } = await svc.oauthStart('microsoft');
 
     const res = await svc.oauthCallback(
       'microsoft',
@@ -663,7 +663,7 @@ describe('oauth redirect flow', () => {
     );
 
     expect(res.user.email).toBe('oauth@example.com');
-    expect(res.user.role).toBe('guide'); // role carried through the signed state
+    expect(res.user.role).toBe('member'); // signup role is always member
     expect(res.tokens.accessToken).toBeTruthy();
     expect(rows).toHaveLength(1);
     expect(rows[0]!.status).toBe('active'); // skips email activation
@@ -678,7 +678,7 @@ describe('oauth redirect flow', () => {
 
   it('carries the PKCE verifier through the signed state for X', async () => {
     const { svc, exchanged } = makeOauthService();
-    const { url, cookie } = await svc.oauthStart('twitter', 'member');
+    const { url, cookie } = await svc.oauthStart('twitter');
 
     const cv = (decodeJwt(cookie) as { cv?: string }).cv;
     expect(cv).toBeTruthy();
@@ -689,7 +689,7 @@ describe('oauth redirect flow', () => {
 
   it('rejects a missing or tampered state cookie', async () => {
     const { svc } = makeOauthService();
-    const { url, cookie } = await svc.oauthStart('microsoft', 'member');
+    const { url, cookie } = await svc.oauthStart('microsoft');
     const state = startState(url);
 
     // no cookie at all
@@ -704,7 +704,7 @@ describe('oauth redirect flow', () => {
 
   it('rejects a state/provider mismatch and a missing code', async () => {
     const { svc } = makeOauthService();
-    const { url, cookie } = await svc.oauthStart('microsoft', 'member');
+    const { url, cookie } = await svc.oauthStart('microsoft');
 
     // query state does not match the cookie nonce
     await expect(
@@ -724,7 +724,7 @@ describe('oauth redirect flow', () => {
 
   it('rejects a provider-side denial (?error=access_denied)', async () => {
     const { svc } = makeOauthService();
-    const { url, cookie } = await svc.oauthStart('microsoft', 'member');
+    const { url, cookie } = await svc.oauthStart('microsoft');
 
     await expect(
       svc.oauthCallback('microsoft', {
@@ -743,7 +743,7 @@ describe('oauth redirect flow', () => {
       firstName: 'Xperson',
       lastName: '',
     });
-    const { url, cookie } = await svc.oauthStart('twitter', 'member');
+    const { url, cookie } = await svc.oauthStart('twitter');
 
     const res = await svc.oauthCallback('twitter', {
       code: 'x-code',
@@ -758,7 +758,7 @@ describe('oauth redirect flow', () => {
 
   it('rejects a provider identity whose real email is unverified', async () => {
     const { svc } = makeOauthService({ ...OAUTH_PROFILE, emailVerified: false });
-    const { url, cookie } = await svc.oauthStart('microsoft', 'member');
+    const { url, cookie } = await svc.oauthStart('microsoft');
 
     await expect(
       svc.oauthCallback('microsoft', { code: 'c', state: startState(url), cookie }),

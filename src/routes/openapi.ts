@@ -142,12 +142,6 @@ export const openApiDocument = {
                     type: 'string',
                     description: 'Signed id_token from the provider (Google credential JWT)',
                   },
-                  role: {
-                    type: 'string',
-                    enum: ['member', 'guide'],
-                    default: 'member',
-                    description: 'Role chosen in the signup popup — used only when creating the account',
-                  },
                 },
               },
             },
@@ -171,7 +165,7 @@ export const openApiDocument = {
       get: {
         tags: ['auth'],
         summary:
-          'Server-side OAuth step 1 — sets a signed 10-minute state cookie (nonce + role + PKCE verifier for X) and 302-redirects the browser to the provider consent screen. Browser-facing; responds with redirects, not JSON.',
+          'Server-side OAuth step 1 — sets a signed 10-minute state cookie (nonce + PKCE verifier for X) and 302-redirects the browser to the provider consent screen. Browser-facing; responds with redirects, not JSON. New accounts are always members.',
         operationId: 'oauthStart',
         parameters: [
           {
@@ -179,12 +173,6 @@ export const openApiDocument = {
             in: 'path',
             required: true,
             schema: { type: 'string', enum: ['microsoft', 'apple', 'twitter'] },
-          },
-          {
-            name: 'role',
-            in: 'query',
-            schema: { type: 'string', enum: ['member', 'guide'], default: 'member' },
-            description: 'Role carried through the redirect — used only when creating the account',
           },
         ],
         responses: {
