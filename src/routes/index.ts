@@ -3,6 +3,7 @@ import { authRouter } from './auth.routes.js';
 import { callRouter } from './call.routes.js';
 import { chatRouter } from './chat.routes.js';
 import { connectionRouter } from './connection.routes.js';
+import { contactRouter } from './contact.routes.js';
 import { discoveryRouter } from './discovery.routes.js';
 import { favoriteRouter } from './favorite.routes.js';
 import { guideBookingRouter } from './guide-booking.routes.js';
@@ -27,6 +28,7 @@ apiRouter.use('/health', healthRouter);
 apiRouter.use('/posts', postRouter);
 apiRouter.use('/connections', connectionRouter);
 apiRouter.use('/discovery', discoveryRouter);
+apiRouter.use('/contact', contactRouter);
 apiRouter.use('/favorites', favoriteRouter);
 apiRouter.use('/friends', friendRouter);
 // Public routes mount first — guideProfileRouter applies auth at router level

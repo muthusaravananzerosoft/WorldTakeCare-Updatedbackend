@@ -1366,6 +1366,41 @@ export const openApiDocument = {
         },
       },
     },
+    '/contact': {
+      post: {
+        tags: ['contact'],
+        summary:
+          'Public contact form — forwards name/email/subject/message to the admin inbox. ' +
+          'Anonymous; hidden `website` honeypot + rate limit for spam.',
+        operationId: 'submitContact',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['name', 'email', 'subject', 'message'],
+                properties: {
+                  name: { type: 'string', minLength: 2, maxLength: 80 },
+                  email: { type: 'string', format: 'email' },
+                  subject: { type: 'string', minLength: 2, maxLength: 150 },
+                  message: { type: 'string', minLength: 10, maxLength: 5000 },
+                  website: {
+                    type: 'string',
+                    description: 'Honeypot — must stay empty; filled submissions are silently accepted',
+                  },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '200': { description: '{ message: "Thank you — your message has been sent." }' },
+          '400': { description: 'Validation failed' },
+          '429': { description: 'Rate limited (5 per 15 min per IP)' },
+        },
+      },
+    },
     '/favorites': {
       get: {
         tags: ['favorites'],

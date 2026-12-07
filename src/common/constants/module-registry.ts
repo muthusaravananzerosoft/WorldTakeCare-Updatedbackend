@@ -293,8 +293,10 @@ export const MODULES = [
   {
     name: 'contact',
     basePath: '/contact',
-    status: 'planned',
-    summary: 'Public contact form (reCAPTCHA + honeypot) emailed to site admin.',
+    status: 'implemented',
+    summary:
+      'Public contact form — POST /contact forwards name/email/subject/message to the admin inbox ' +
+      '(replyTo = visitor email). Honeypot + 5/15min rate limit for spam.',
     legacyFiles: ['contact-by-message.php', 'about-us.php', 'wt/contact.php'],
     legacyTables: ['contact'],
   },

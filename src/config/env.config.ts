@@ -67,6 +67,8 @@ const envSchema = z.object({
   SMTP_USER: z.string().optional(),
   SMTP_PASS: z.string().optional(),
   SMTP_FROM: z.string().default('WorldTaker <no-reply@worldtaker.local>'),
+  // Public contact form — messages are emailed to this admin inbox.
+  CONTACT_TO: z.email().default('muthusaravanan.zerosoft@gmail.com'),
   RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(60_000),
   RATE_LIMIT_MAX: z.coerce.number().int().positive().default(100),
   UPLOAD_MAX_FILE_SIZE_MB: z.coerce.number().int().positive().max(100).default(10),
