@@ -24,7 +24,11 @@ export const profileController = {
 
   async update(req: Request, res: Response) {
     const uploaded = req.files as
-      | { profileImage?: Express.Multer.File[]; coverImage?: Express.Multer.File[] }
+      | {
+          profileImage?: Express.Multer.File[];
+          coverImage?: Express.Multer.File[];
+          backgroundMusic?: Express.Multer.File[];
+        }
       | undefined;
     sendSuccess(
       req,
@@ -32,6 +36,7 @@ export const profileController = {
       await profileService.updateProfile(req.user!.id, body<UpdateProfileInput>(res), {
         profileImage: uploaded?.profileImage?.[0],
         coverImage: uploaded?.coverImage?.[0],
+        backgroundMusic: uploaded?.backgroundMusic?.[0],
       }),
     );
   },

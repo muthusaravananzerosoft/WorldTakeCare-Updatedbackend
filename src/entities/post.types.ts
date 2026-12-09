@@ -24,6 +24,9 @@ export type ReportStatus = (typeof REPORT_STATUSES)[number];
 export const COMMENT_SORTS = ['oldest', 'newest'] as const;
 export type CommentSort = (typeof COMMENT_SORTS)[number];
 
+export const POST_MEDIA_TYPES = ['image', 'video'] as const;
+export type PostMediaType = (typeof POST_MEDIA_TYPES)[number];
+
 /** Limits per post type. */
 export const POST_LIMITS = {
   titleMax: 300,
@@ -55,7 +58,9 @@ export interface PostCore {
   userId: number;
   type: PostType;
   visibility: PostVisibility;
+  /** Media URL (image or video); mediaType says which. Kept as imageUrl for API compatibility. */
   imageUrl: string | null;
+  mediaType: PostMediaType;
 }
 
 export interface PostRecord extends PostCore {
@@ -128,7 +133,9 @@ export interface PostResult {
   visibility: PostVisibility;
   title: string | null;
   description: string;
+  /** Media URL — image or video depending on mediaType. */
   imageUrl: string | null;
+  mediaType: PostMediaType;
   readingTimeMin: number;
   publishedDate: string;
   createdAt: string;

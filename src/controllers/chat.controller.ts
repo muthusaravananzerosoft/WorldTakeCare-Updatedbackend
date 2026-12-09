@@ -1,6 +1,7 @@
 import type { Request, Response } from 'express';
 import { HTTP_STATUS } from '../common/constants/http-status.constants.js';
 import { sendSuccess } from '../common/responses/api-response.js';
+import { AppError } from '../common/errors/app-error.js';
 import { CHAT_EVENTS } from '../realtime/events.js';
 import { realtimeGateway } from '../realtime/gateway.js';
 import { chatService } from '../services/chat.service.js';
@@ -35,7 +36,7 @@ export const chatController = {
 
   async sendMessage(req: Request, res: Response) {
     const { id } = params<{ id: number }>(res);
-    const b = body<{ text: string; clientMsgId?: string }>(res);
+    const b = body<{ text?: string; attachmentId?: number; clientMsgId?: string }>(res);
     const result = await chatService.sendMessage(req.user!.id, { conversationId: id, ...b });
     if (!result.duplicate) {
       realtimeGateway.toUser(result.recipientId, CHAT_EVENTS.MESSAGE_NEW, {
@@ -45,6 +46,106 @@ export const chatController = {
     }
     sendSuccess(req, res, { message: result.message }, HTTP_STATUS.CREATED);
   },
+
+  async uploadAttachment(req: Request, res: Response) {
+    const { id } = params<{ id: number }>(res);
+    if (!req.file) throw AppError.badRequest('No file uploaded');
+    sendSuccess(
+      req,
+      res,
+      await chatService.uploadAttachment(req.user!.id, id, req.file),
+      HTTP_STATUS.CREATED,
+    );
+  },
+
+  /** Streams the attachment file — membership already verified by the service. */
+  async downloadAttachment(req: Request, res: Response) {
+    const { id } = params<{ id: number }>(res);
+    const { attachment, path } = await chatService.openAttachment(req.user!.id, id);
+    res.setHeader('Content-Type', attachment.mimeType);
+    res.setHeader(
+      'Content-Disposition',
+      `inline; filename="${attachment.fileName.replace(/"/g, '')}"`,
+    );
+    res.setHeader('Content-Length', attachment.sizeBytes);
+    res.setHeader('Cache-Control', 'private, max-age=86400');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.sendFile(path);
+  },
+
+  async editMessage(req: Request, res: Response) {
+    const { id } = params<{ id: number }>(res);
+    const { text } = body<{ text: string }>(res);
+    const result = await chatService.editMessage(req.user!.id, id, text);
+    realtimeGateway.toUser(result.otherUserId, CHAT_EVENTS.MESSAGE_EDITED, {
+      message: result.message,
+    });
+    realtimeGateway.toUser(req.user!.id, CHAT_EVENTS.MESSAGE_EDITED, { message: result.message });
+    sendSuccess(req, res, result);
+  },
+
+  async deleteForEveryone(req: Request, res: Response) {
+    const { id } = params<{ id: number }>(res);
+    const result = await chatService.deleteForEveryone(req.user!.id, id);
+    realtimeGateway.toUser(result.otherUserId, CHAT_EVENTS.MESSAGE_DELETED, {
+      messageId: id,
+      conversationId: result.conversationId,
+      forAll: true,
+    });
+    realtimeGateway.toUser(req.user!.id, CHAT_EVENTS.MESSAGE_DELETED, {
+      messageId: id,
+      conversationId: result.conversationId,
+      forAll: true,
+    });
+    sendSuccess(req, res, result);
+  },
+
+  async setReaction(req: Request, res: Response) {
+    const { id } = params<{ id: number }>(res);
+    const { emoji } = body<{ emoji: string }>(res);
+    const result = await chatService.setReaction(req.user!.id, id, emoji);
+    realtimeGateway.toUser(result.otherUserId, CHAT_EVENTS.MESSAGE_REACTION, result);
+    realtimeGateway.toUser(req.user!.id, CHAT_EVENTS.MESSAGE_REACTION, result);
+    sendSuccess(req, res, result);
+  },
+
+  async removeReaction(req: Request, res: Response) {
+    const { id } = params<{ id: number }>(res);
+    const result = await chatService.removeReaction(req.user!.id, id);
+    realtimeGateway.toUser(result.otherUserId, CHAT_EVENTS.MESSAGE_REACTION, result);
+    realtimeGateway.toUser(req.user!.id, CHAT_EVENTS.MESSAGE_REACTION, result);
+    sendSuccess(req, res, result);
+  },
+
+  async searchMessages(req: Request, res: Response) {
+    const { id } = params<{ id: number }>(res);
+    const q = query<{ q: string; before?: number; limit: number }>(res);
+    sendSuccess(req, res, await chatService.searchMessages(req.user!.id, id, q.q, q));
+  },
+
+  async listPins(req: Request, res: Response) {
+    const { id } = params<{ id: number }>(res);
+    sendSuccess(req, res, await chatService.listPins(req.user!.id, id));
+  },
+
+  async pinMessage(req: Request, res: Response) {
+    const { id } = params<{ id: number }>(res);
+    const { messageId } = body<{ messageId: number }>(res);
+    const result = await chatService.pinMessage(req.user!.id, id, messageId);
+    realtimeGateway.toUser(result.otherUserId, CHAT_EVENTS.MESSAGE_PINNED, result);
+    realtimeGateway.toUser(req.user!.id, CHAT_EVENTS.MESSAGE_PINNED, result);
+    sendSuccess(req, res, result);
+  },
+
+  async unpinMessage(req: Request, res: Response) {
+    const { id } = params<{ id: number }>(res);
+    const { messageId } = body<{ messageId: number }>(res);
+    const result = await chatService.unpinMessage(req.user!.id, id, messageId);
+    realtimeGateway.toUser(result.otherUserId, CHAT_EVENTS.MESSAGE_UNPINNED, result);
+    realtimeGateway.toUser(req.user!.id, CHAT_EVENTS.MESSAGE_UNPINNED, result);
+    sendSuccess(req, res, result);
+  },
+
 
   async markRead(req: Request, res: Response) {
     const { id } = params<{ id: number }>(res);

@@ -59,7 +59,7 @@ export const MODULES = [
     basePath: '/users',
     status: 'implemented',
     summary:
-      'Own account settings (email + password via /auth/change-password) and the full member profile — personal details, primary/secondary locations, visited countries, currently visiting countries — under GET/PUT /users/me/profile. The same PUT also handles the profile photo (user.profile_img) and cover image (user.img) via multipart fields or remove* flags. Public GET /users/newest serves the homepage recent-members list and public GET /users/{id} serves the single member profile page (members only, private fields omitted).',
+      'Own account settings (email + password via /auth/change-password) and the full member profile — personal details, primary/secondary locations, visited countries, currently-visiting country, planning-to-visit countries — under GET/PUT /users/me/profile. The same PUT also handles the profile photo (user.profile_img) and cover image (user.img) via multipart fields or remove* flags. Public GET /users/newest serves the homepage recent-members list and public GET /users/{id} serves the single member profile page (members only, private fields omitted).',
     legacyFiles: [
       'user-save.php?q=account|profile|location',
       'include/user-account.php',
@@ -261,7 +261,7 @@ export const MODULES = [
     basePath: '/posts',
     status: 'implemented',
     summary:
-      'Stories + statuses with public/friends/private visibility, one uploaded image, likes, saves, reports and one-level comment replies. Owner-or-admin edit/delete; auto reading-time.',
+      'Stories + statuses with public/friends/private visibility, one uploaded image or video (shared /image endpoint plus dedicated /photo and /video endpoints), likes, saves, reports and one-level comment replies. Owner-or-admin edit/delete; auto reading-time.',
     legacyFiles: ['user-posts1.php', 'user-posts-add.php', 'user-posts-details.php'],
     legacyTables: ['user_posts', 'user_posts_comments', 'posts', 'post_comments'],
   },

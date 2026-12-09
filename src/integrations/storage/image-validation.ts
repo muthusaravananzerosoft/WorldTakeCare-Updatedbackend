@@ -18,7 +18,7 @@ const MAGIC: { mime: string; ext: string; test: (b: Buffer) => boolean }[] = [
   },
 ];
 
-export const IMAGE_MAX_BYTES = 2 * 1024 * 1024;
+export const IMAGE_MAX_BYTES = 15 * 1024 * 1024;
 
 /** Validates an uploaded image buffer by signature; returns the real type + narrowed file. */
 export function validateImageUpload(file: Express.Multer.File | undefined): {
@@ -28,7 +28,7 @@ export function validateImageUpload(file: Express.Multer.File | undefined): {
 } {
   if (!file) throw AppError.badRequest('An image file is required');
   if (file.size > IMAGE_MAX_BYTES) {
-    throw AppError.badRequest('Image must be 2 MB or smaller');
+    throw AppError.badRequest('Image must be 15 MB or smaller');
   }
   const type = MAGIC.find((m) => m.mime === file.mimetype && m.test(file.buffer));
   if (!type) {

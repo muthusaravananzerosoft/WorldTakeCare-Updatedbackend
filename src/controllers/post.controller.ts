@@ -62,6 +62,16 @@ export const postController = {
     sendSuccess(req, res, await postService.setImage(id, req.user!, file(req)));
   },
 
+  async setPhoto(req: Request, res: Response) {
+    const { id } = params<PostParams>(res);
+    sendSuccess(req, res, await postService.setImage(id, req.user!, file(req), 'image'));
+  },
+
+  async setVideo(req: Request, res: Response) {
+    const { id } = params<PostParams>(res);
+    sendSuccess(req, res, await postService.setImage(id, req.user!, file(req), 'video'));
+  },
+
   async removeImage(req: Request, res: Response) {
     const { id } = params<PostParams>(res);
     sendSuccess(req, res, await postService.removeImage(id, req.user!));

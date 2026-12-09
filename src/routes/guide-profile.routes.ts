@@ -16,7 +16,7 @@ import { updateGuideProfileBodySchema } from '../validators/guide-profile.valida
 const writeLimiter = createRateLimiter({ windowMs: 60 * 1000, max: 20 });
 const coverUpload = createUpload({
   allowedMimeTypes: ['image/jpeg', 'image/png', 'image/webp'],
-  maxFileSizeBytes: 2 * 1024 * 1024,
+  maxFileSizeBytes: 15 * 1024 * 1024,
 });
 
 export const guideProfileRouter = Router();

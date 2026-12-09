@@ -1,7 +1,9 @@
 import type {
+  ChatAttachmentRecord,
   ChatMessage,
   ChatParty,
   ConversationParticipantRecord,
+  MessageReaction,
 } from '../../src/entities/chat.types.js';
 import type { CallHistoryItem, CallLogRecord } from '../../src/entities/call.types.js';
 import type { CallLogRepository } from '../../src/repositories/call-log.repository.js';
@@ -18,10 +20,14 @@ export function createFakeStore(users: ChatParty[], connections: [number, number
   const participants: ConversationParticipantRecord[] = [];
   const messages: ChatMessage[] = [];
   const deletions = new Set<string>();
+  const attachments = new Map<number, ChatAttachmentRecord>();
+  const reactions = new Map<string, MessageReaction>();
+  const pins = new Map<string, { pinnedBy: number; pinnedAt: string }>();
   const callLogs = new Map<string, CallLogRecord>();
   const lastSeen = new Map<number, string>();
   let nextConv = 1;
   let nextMsg = 1;
+  let nextAtt = 1;
   let nextCall = 1;
 
   const visible = (m: ChatMessage, userId: number) => !deletions.has(`${m.id}:${userId}`);
@@ -101,6 +107,9 @@ export function createFakeStore(users: ChatParty[], connections: [number, number
         meta: data.meta ?? null,
         clientMsgId: data.clientMsgId ?? null,
         createdAt: new Date().toISOString(),
+        editedAt: null,
+        deletedForAll: false,
+        reactions: [],
       };
       messages.push(m);
       const p = part(data.conversationId, data.senderId);
@@ -134,10 +143,110 @@ export function createFakeStore(users: ChatParty[], connections: [number, number
                 m.conversationId === p.conversationId &&
                 m.id > p.lastReadMessageId &&
                 m.senderId !== u &&
+                !m.deletedForAll &&
                 visible(m, u),
             ).length,
           0,
         );
+    },
+
+    async insertAttachment(data) {
+      const att: ChatAttachmentRecord = {
+        id: nextAtt++,
+        conversationId: data.conversationId,
+        uploaderId: data.uploaderId,
+        messageId: null,
+        kind: data.kind,
+        fileName: data.fileName,
+        mimeType: data.mimeType,
+        sizeBytes: data.sizeBytes,
+        storageKey: data.storageKey,
+        createdAt: new Date().toISOString(),
+      };
+      attachments.set(att.id, att);
+      return { ...att };
+    },
+    async findAttachmentById(id) {
+      const att = attachments.get(id);
+      return att ? { ...att } : null;
+    },
+    async attachToMessage(attachmentId, messageId) {
+      const att = attachments.get(attachmentId);
+      if (att) att.messageId = messageId;
+    },
+    async attachmentForMessage(messageId) {
+      return [...attachments.values()].find((a) => a.messageId === messageId) ?? null;
+    },
+    async updateMessageText(messageId, body) {
+      const m = messages.find((x) => x.id === messageId);
+      if (m) {
+        m.body = body;
+        m.editedAt = new Date().toISOString();
+      }
+    },
+    async markDeletedForAll(messageId) {
+      const m = messages.find((x) => x.id === messageId);
+      if (m) {
+        m.deletedForAll = true;
+        m.body = '';
+        m.meta = null;
+      }
+    },
+    async upsertReaction(messageId, userId, emoji) {
+      reactions.set(`${messageId}:${userId}`, { userId, emoji });
+    },
+    async deleteReaction(messageId, userId) {
+      reactions.delete(`${messageId}:${userId}`);
+    },
+    async reactionsForMessages(ids) {
+      const map = new Map<number, MessageReaction[]>();
+      for (const [key, r] of reactions) {
+        const msgId = Number(key.split(':')[0]);
+        if (ids.includes(msgId)) map.set(msgId, [...(map.get(msgId) ?? []), r]);
+      }
+      return map;
+    },
+    async pinMessage(conversationId, messageId, userId) {
+      pins.set(`${conversationId}:${messageId}`, {
+        pinnedBy: userId,
+        pinnedAt: new Date().toISOString(),
+      });
+    },
+    async unpinMessage(conversationId, messageId) {
+      pins.delete(`${conversationId}:${messageId}`);
+    },
+    async pinnedMessageIds(conversationId) {
+      return new Set(
+        [...pins.keys()]
+          .filter((k) => k.startsWith(`${conversationId}:`))
+          .map((k) => Number(k.split(':')[1])),
+      );
+    },
+    async listPinnedMessages(conversationId, userId) {
+      return [...pins.entries()]
+        .filter(([k]) => k.startsWith(`${conversationId}:`))
+        .map(([k, p]) => ({
+          message: messages.find(
+            (m) => m.id === Number(k.split(':')[1]) && visible(m, userId),
+          )!,
+          pinnedBy: p.pinnedBy,
+          pinnedAt: p.pinnedAt,
+        }))
+        .filter((p) => p.message);
+    },
+    async searchMessages(conversationId, userId, q, before, limit) {
+      const needle = q.replace(/\\(.)/g, '$1').toLowerCase();
+      return messages
+        .filter(
+          (m) =>
+            m.conversationId === conversationId &&
+            m.id < (before ?? Infinity) &&
+            !m.deletedForAll &&
+            visible(m, userId) &&
+            m.body.toLowerCase().includes(needle),
+        )
+        .sort((a, b) => b.id - a.id)
+        .slice(0, limit);
     },
   };
 
@@ -238,6 +347,6 @@ export function createFakeStore(users: ChatParty[], connections: [number, number
     relationships,
     calls,
     presence,
-    state: { messages, callLogs, blocks, participants },
+    state: { messages, callLogs, blocks, participants, attachments, reactions, pins },
   };
 }

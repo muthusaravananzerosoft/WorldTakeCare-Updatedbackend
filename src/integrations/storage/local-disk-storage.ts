@@ -1,4 +1,4 @@
-import { mkdir, unlink, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { dirname, normalize, resolve } from 'node:path';
 import { env } from '../../config/env.config.js';
 import type { MediaStorage } from './media-storage.interface.js';
@@ -31,6 +31,24 @@ export const localDiskStorage: MediaStorage = {
       url: `${env.APP_BASE_URL}${PUBLIC_PREFIX}${key}`,
       contentType,
       sizeBytes: data.length,
+    };
+  },
+
+  async putFile(key, sourcePath, contentType) {
+    const path = safePath(key);
+    await mkdir(dirname(path), { recursive: true });
+    try {
+      await rename(sourcePath, path);
+    } catch {
+      // different filesystems — copy then drop the temp copy
+      await copyFile(sourcePath, path);
+      await unlink(sourcePath);
+    }
+    return {
+      key,
+      url: `${env.APP_BASE_URL}${PUBLIC_PREFIX}${key}`,
+      contentType,
+      sizeBytes: (await stat(path)).size,
     };
   },
 

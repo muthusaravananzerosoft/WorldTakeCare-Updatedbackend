@@ -31,6 +31,7 @@ interface PostRow {
   title: string | null;
   description: string;
   imageUrl: string | null;
+  mediaType: 'image' | 'video';
   publishedDate: string;
   readingTimeMin: number;
   createdAt: number;
@@ -107,6 +108,7 @@ export function createPostWorld() {
       title: p.title,
       description: p.description,
       imageUrl: p.imageUrl,
+      mediaType: p.mediaType,
       publishedDate: p.publishedDate,
       readingTimeMin: p.readingTimeMin,
       createdAt: new Date(p.createdAt * 1000).toISOString(),
@@ -146,7 +148,7 @@ export function createPostWorld() {
   const postRepo: PostRepository = {
     async create(userId, data: CreatePostData) {
       const id = seq++;
-      posts.set(id, { id, userId, ...data, createdAt: clock++ });
+      posts.set(id, { id, userId, ...data, mediaType: 'image', createdAt: clock++ });
       return id;
     },
     async findCore(id) {
@@ -158,6 +160,7 @@ export function createPostWorld() {
             type: p.type,
             visibility: p.visibility,
             imageUrl: p.imageUrl,
+            mediaType: p.mediaType,
           } satisfies PostCore)
         : null;
     },
@@ -193,9 +196,12 @@ export function createPostWorld() {
         if (value !== undefined) (p as unknown as Record<string, unknown>)[key] = value;
       }
     },
-    async setImage(id, imageUrl) {
+    async setImage(id, imageUrl, mediaType = 'image') {
       const p = posts.get(id);
-      if (p) p.imageUrl = imageUrl;
+      if (p) {
+        p.imageUrl = imageUrl;
+        p.mediaType = mediaType;
+      }
     },
     async delete(id) {
       for (const c of [...comments.values()]) if (c.postId === id) comments.delete(c.id);
@@ -393,18 +399,29 @@ export function createPostWorld() {
 }
 
 /** Minimal multer file for upload tests. */
-export function fakeFile(kind: 'png' | 'gif' | 'jpg' | 'text', size?: number): Express.Multer.File {
+export function fakeFile(
+  kind: 'png' | 'gif' | 'jpg' | 'text' | 'mp4' | 'mov' | 'webm' | 'fakevideo',
+  size?: number,
+): Express.Multer.File {
   const heads: Record<string, [string, Buffer]> = {
     png: ['image/png', Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0])],
     gif: ['image/gif', Buffer.from('GIF89a......', 'ascii')],
     jpg: ['image/jpeg', Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0])],
     text: ['image/png', Buffer.from('<?php echo 1; ?>', 'ascii')],
+    // '....ftypisom....' — ISO-BMFF mp4 signature
+    mp4: ['video/mp4', Buffer.from([0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d, 0, 0, 0, 0])],
+    // '....ftypqt  ....' — QuickTime signature
+    mov: ['video/quicktime', Buffer.from([0, 0, 0, 20, 0x66, 0x74, 0x79, 0x70, 0x71, 0x74, 0x20, 0x20, 0, 0, 0, 0])],
+    // EBML header — WebM signature
+    webm: ['video/webm', Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])],
+    // declared video/mp4 but actually a script — must be rejected by signature
+    fakevideo: ['video/mp4', Buffer.from('<?php echo 1; ?>', 'ascii')],
   };
   const [mimetype, head] = heads[kind]!;
   const buffer = size ? Buffer.concat([head, Buffer.alloc(Math.max(0, size - head.length))]) : head;
   return {
-    fieldname: 'image',
-    originalname: `x.${kind}`,
+    fieldname: kind === 'mp4' || kind === 'mov' || kind === 'webm' ? 'video' : 'image',
+    originalname: `x.${kind === 'fakevideo' ? 'mp4' : kind}`,
     encoding: '7bit',
     mimetype,
     size: buffer.length,

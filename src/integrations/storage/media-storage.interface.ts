@@ -12,6 +12,12 @@ export interface StoredObject {
 
 export interface MediaStorage {
   put(key: string, data: Buffer, contentType: string): Promise<StoredObject>;
+  /**
+   * Store an object already on local disk (disk-buffered multer uploads).
+   * Implementations should move/rename rather than read into memory; callers
+   * fall back to put() when this is not implemented.
+   */
+  putFile?(key: string, sourcePath: string, contentType: string): Promise<StoredObject>;
   delete(key: string): Promise<void>;
   /** Public or signed URL served back to clients. */
   getUrl(key: string): string;

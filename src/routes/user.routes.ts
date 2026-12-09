@@ -22,9 +22,10 @@ import {
  * `coverImage` files.
  */
 const writeLimiter = createRateLimiter({ windowMs: 60 * 1000, max: 20 });
+/** Images + MP3 background music ride the same multipart PUT; the service validates each field's real signature. */
 const imageUpload = createUpload({
-  allowedMimeTypes: ['image/jpeg', 'image/png', 'image/webp'],
-  maxFileSizeBytes: 2 * 1024 * 1024,
+  allowedMimeTypes: ['image/jpeg', 'image/png', 'image/webp', 'audio/mpeg'],
+  maxFileSizeBytes: 15 * 1024 * 1024,
 });
 
 /**
@@ -73,6 +74,7 @@ userRouter.put(
   imageUpload.fields([
     { name: 'profileImage', maxCount: 1 },
     { name: 'coverImage', maxCount: 1 },
+    { name: 'backgroundMusic', maxCount: 1 },
   ]),
   parseMultipartProfile,
   validate({ body: updateProfileSchema }),

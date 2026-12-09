@@ -71,7 +71,7 @@ const envSchema = z.object({
   CONTACT_TO: z.email().default('muthusaravanan.zerosoft@gmail.com'),
   RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(60_000),
   RATE_LIMIT_MAX: z.coerce.number().int().positive().default(100),
-  UPLOAD_MAX_FILE_SIZE_MB: z.coerce.number().int().positive().max(100).default(10),
+  UPLOAD_MAX_FILE_SIZE_MB: z.coerce.number().int().positive().max(100).default(15),
   // Local-disk media storage root; objects are served under /uploads/*.
   // Swap the MediaStorage adapter for object storage in production later.
   MEDIA_STORAGE_DIR: z.string().min(1).default('uploads'),
@@ -95,6 +95,11 @@ const envSchema = z.object({
   // ---- Realtime chat + WebRTC calls (Socket.io) ----
   // Max characters in one chat message (after trimming).
   CHAT_MESSAGE_MAX_LENGTH: z.coerce.number().int().min(1).max(10_000).default(2000),
+  // Private chat attachment store — outside MEDIA_STORAGE_DIR so files are
+  // only reachable through the authenticated /chat/attachments/:id route.
+  CHAT_STORAGE_DIR: z.string().min(1).default('chat-uploads'),
+  // Per-file cap for chat attachments (videos need more than profile photos).
+  CHAT_MAX_FILE_SIZE_MB: z.coerce.number().int().positive().max(200).default(50),
   // Seconds an unanswered call rings before the server marks it missed.
   CALL_RING_TIMEOUT_SEC: z.coerce.number().int().min(10).max(120).default(40),
   // Comma-separated STUN URLs (free). Defaults to Google's public STUN server.

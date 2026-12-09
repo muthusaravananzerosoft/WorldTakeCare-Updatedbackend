@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { open, readFile, unlink } from 'node:fs/promises';
 import { USER_ROLES } from '../common/constants/auth.constants.js';
 import { ERROR_CODES } from '../common/constants/error-codes.constants.js';
 import { HTTP_STATUS } from '../common/constants/http-status.constants.js';
@@ -52,61 +53,135 @@ export function readingTimeMinutes(text: string): number {
 }
 
 export const DELETED_COMMENT_TEXT = 'This comment was deleted.';
-export const POST_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+export const POST_IMAGE_MAX_BYTES = 15 * 1024 * 1024;
+export const POST_VIDEO_MAX_BYTES = 200 * 1024 * 1024;
 export const POST_IMAGE_MIME_TYPES = [
   'image/jpeg',
   'image/png',
   'image/gif',
   'image/webp',
 ] as const;
+export const POST_VIDEO_MIME_TYPES = ['video/mp4', 'video/quicktime', 'video/webm'] as const;
+export const POST_MEDIA_MIME_TYPES = [
+  ...POST_IMAGE_MIME_TYPES,
+  ...POST_VIDEO_MIME_TYPES,
+] as const;
 
 /** Real image signatures — the declared MIME/extension is never trusted. */
-const POST_IMAGE_MAGIC: { mime: string; ext: string; test: (b: Buffer) => boolean }[] = [
+const POST_IMAGE_MAGIC: {
+  mime: string;
+  ext: string;
+  mediaType: 'image' | 'video';
+  test: (b: Buffer) => boolean;
+}[] = [
   {
     mime: 'image/jpeg',
     ext: 'jpg',
+    mediaType: 'image',
     test: (b) => b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff,
   },
   {
     mime: 'image/png',
     ext: 'png',
+    mediaType: 'image',
     test: (b) =>
       b.length > 8 && b.readUInt32BE(0) === 0x89504e47 && b.readUInt32BE(4) === 0x0d0a1a0a,
   },
   {
     mime: 'image/gif',
     ext: 'gif',
+    mediaType: 'image',
     test: (b) => b.length > 6 && ['GIF87a', 'GIF89a'].includes(b.toString('ascii', 0, 6)),
   },
   {
     mime: 'image/webp',
     ext: 'webp',
+    mediaType: 'image',
     test: (b) =>
       b.length > 12 &&
       b.toString('ascii', 0, 4) === 'RIFF' &&
       b.toString('ascii', 8, 12) === 'WEBP',
   },
+  {
+    // ISO-BMFF: 'ftyp' box at offset 4 with any brand other than QuickTime.
+    mime: 'video/mp4',
+    ext: 'mp4',
+    mediaType: 'video',
+    test: (b) =>
+      b.length > 12 &&
+      b.toString('ascii', 4, 8) === 'ftyp' &&
+      b.toString('ascii', 8, 12) !== 'qt  ',
+  },
+  {
+    // QuickTime: ftyp box whose major brand is 'qt  '.
+    mime: 'video/quicktime',
+    ext: 'mov',
+    mediaType: 'video',
+    test: (b) =>
+      b.length > 12 &&
+      b.toString('ascii', 4, 8) === 'ftyp' &&
+      b.toString('ascii', 8, 12) === 'qt  ',
+  },
+  {
+    // WebM = EBML header 0x1A45DFA3.
+    mime: 'video/webm',
+    ext: 'webm',
+    mediaType: 'video',
+    test: (b) => b.length > 4 && b.readUInt32BE(0) === 0x1a45dfa3,
+  },
 ];
 
-/** Validates a post image (JPG/PNG/GIF/WebP ≤ 5 MB) by content signature. */
-export function validatePostImage(file: Express.Multer.File): { mime: string; ext: string } {
-  if (file.size > POST_IMAGE_MAX_BYTES || file.buffer.length > POST_IMAGE_MAX_BYTES) {
-    throw new AppError(
-      HTTP_STATUS.PAYLOAD_TOO_LARGE,
-      ERROR_CODES.PAYLOAD_TOO_LARGE,
-      'Image must be 5 MB or smaller',
-    );
+/** Signature checks only need the file head — disk-buffered uploads never load the body into memory. */
+const MEDIA_HEAD_BYTES = 64;
+
+/** Bytes to run signature tests on — the buffer for memory uploads, the first bytes of the temp file for disk uploads. */
+async function mediaHead(file: Express.Multer.File): Promise<Buffer> {
+  if (file.buffer?.length) return file.buffer;
+  if (!file.path) return Buffer.alloc(0);
+  const handle = await open(file.path, 'r');
+  try {
+    const head = Buffer.alloc(MEDIA_HEAD_BYTES);
+    const { bytesRead } = await handle.read(head, 0, MEDIA_HEAD_BYTES, 0);
+    return head.subarray(0, bytesRead);
+  } finally {
+    await handle.close();
   }
-  const type = POST_IMAGE_MAGIC.find((m) => m.mime === file.mimetype && m.test(file.buffer));
+}
+
+/**
+ * Validates a post media file by content signature: JPG/PNG/GIF/WebP images
+ * ≤ 15 MB, MP4/MOV/WebM videos ≤ 200 MB. Returns the verified type — the
+ * declared MIME and extension are never trusted.
+ */
+export async function validatePostMedia(file: Express.Multer.File): Promise<{
+  mime: string;
+  ext: string;
+  mediaType: 'image' | 'video';
+}> {
+  const head = await mediaHead(file);
+  const type = [...POST_IMAGE_MAGIC].find((m) => m.mime === file.mimetype && m.test(head));
   if (!type) {
     throw new AppError(
       HTTP_STATUS.UNSUPPORTED_MEDIA_TYPE,
       ERROR_CODES.UNSUPPORTED_FILE_TYPE,
-      'File content is not a valid JPG, PNG, GIF or WebP image',
+      'File content is not a valid image (JPG/PNG/GIF/WebP) or video (MP4/MOV/WebM)',
     );
   }
-  return { mime: type.mime, ext: type.ext };
+  const limit = type.mediaType === 'video' ? POST_VIDEO_MAX_BYTES : POST_IMAGE_MAX_BYTES;
+  if (file.size > limit || (file.buffer?.length ?? 0) > limit) {
+    throw new AppError(
+      HTTP_STATUS.PAYLOAD_TOO_LARGE,
+      ERROR_CODES.PAYLOAD_TOO_LARGE,
+      type.mediaType === 'video'
+        ? 'Video must be 200 MB or smaller'
+        : 'Image must be 15 MB or smaller',
+    );
+  }
+  return { mime: type.mime, ext: type.ext, mediaType: type.mediaType };
 }
+
+/** @deprecated Use validatePostMedia — kept for any external callers. */
+export const validatePostImage = validatePostMedia;
 
 const pageMeta = (p: Page<unknown>) => ({
   page: p.page,
@@ -161,6 +236,7 @@ export function createPostService(deps: PostServiceDeps) {
     title: r.title,
     description: r.description,
     imageUrl: r.imageUrl,
+    mediaType: r.imageUrl ? r.mediaType : 'image',
     readingTimeMin: r.readingTimeMin,
     publishedDate: r.publishedDate,
     createdAt: r.createdAt,
@@ -235,20 +311,66 @@ export function createPostService(deps: PostServiceDeps) {
     }
   }
 
-  async function storeImage(
+  /** Disk-buffered uploads leave a temp file at req.file.path — remove it after storing (a putFile rename already consumed it). */
+  async function cleanupTempFile(file: Express.Multer.File | undefined) {
+    if (!file?.path) return;
+    try {
+      await unlink(file.path);
+    } catch {
+      // already moved or gone — best effort
+    }
+  }
+
+  async function storeMedia(
     postId: number,
     file: Express.Multer.File,
-    type: { mime: string; ext: string },
+    type: { mime: string; ext: string; mediaType: 'image' | 'video' },
   ) {
-    const stored = await storage.put(
-      `post-images/${postId}/${randomUUID()}.${type.ext}`,
-      file.buffer,
-      type.mime,
-    );
+    const folder = type.mediaType === 'video' ? 'post-videos' : 'post-images';
+    const key = `${folder}/${postId}/${randomUUID()}.${type.ext}`;
+    if (file.buffer?.length || !file.path) {
+      const stored = await storage.put(key, file.buffer, type.mime);
+      return stored.url;
+    }
+    if (storage.putFile) {
+      const stored = await storage.putFile(key, file.path, type.mime);
+      return stored.url;
+    }
+    // adapter without putFile — fall back to a buffered put
+    const stored = await storage.put(key, await readFile(file.path), type.mime);
     return stored.url;
   }
 
   const today = () => now().toISOString().slice(0, 10);
+
+  async function createPostInner(
+    requester: Requester,
+    input: CreatePostRequest,
+    file?: Express.Multer.File,
+  ): Promise<PostResult> {
+    const media = file ? await validatePostMedia(file) : null;
+    const title = input.title ?? null;
+    if (input.type === 'story' && !title)
+      throw AppError.badRequest('A story needs a title', { field: 'title' });
+    const id = await posts.create(requester.id, {
+      type: input.type,
+      visibility: input.visibility,
+      title,
+      description: input.description,
+      publishedDate: input.publishedDate ?? today(),
+      readingTimeMin: readingTimeMinutes(input.description),
+      imageUrl: null,
+    });
+    if (file && media) {
+      try {
+        await posts.setImage(id, await storeMedia(id, file, media), media.mediaType);
+      } catch (error) {
+        await posts.delete(id);
+        throw error;
+      }
+    }
+    return freshPost(id, viewerOf(requester));
+  }
 
   return {
     async create(
@@ -256,28 +378,11 @@ export function createPostService(deps: PostServiceDeps) {
       input: CreatePostRequest,
       file?: Express.Multer.File,
     ): Promise<PostResult> {
-      const imageType = file ? validatePostImage(file) : null;
-      const title = input.title ?? null;
-      if (input.type === 'story' && !title)
-        throw AppError.badRequest('A story needs a title', { field: 'title' });
-      const id = await posts.create(requester.id, {
-        type: input.type,
-        visibility: input.visibility,
-        title,
-        description: input.description,
-        publishedDate: input.publishedDate ?? today(),
-        readingTimeMin: readingTimeMinutes(input.description),
-        imageUrl: null,
-      });
-      if (file && imageType) {
-        try {
-          await posts.setImage(id, await storeImage(id, file, imageType));
-        } catch (error) {
-          await posts.delete(id);
-          throw error;
-        }
+      try {
+        return await createPostInner(requester, input, file);
+      } finally {
+        await cleanupTempFile(file);
       }
-      return freshPost(id, viewerOf(requester));
     },
 
     async list(
@@ -342,14 +447,35 @@ export function createPostService(deps: PostServiceDeps) {
       id: number,
       requester: Requester,
       file: Express.Multer.File | undefined,
+      expectedType?: 'image' | 'video',
     ): Promise<PostResult> {
-      if (!file) throw AppError.badRequest('An image file is required (multipart field "image")');
-      const core = await requireOwned(id, requester);
-      const type = validatePostImage(file);
-      const url = await storeImage(id, file, type);
-      await posts.setImage(id, url);
-      await deleteStoredImage(core.imageUrl);
-      return freshPost(id, viewerOf(requester));
+      if (!file)
+        throw AppError.badRequest(
+          expectedType === 'image'
+            ? 'An image file is required (multipart field "photo")'
+            : expectedType === 'video'
+              ? 'A video file is required (multipart field "video")'
+              : 'An image or video file is required (multipart field "image" or "video")',
+        );
+      try {
+        const core = await requireOwned(id, requester);
+        const type = await validatePostMedia(file);
+        if (expectedType && type.mediaType !== expectedType) {
+          throw new AppError(
+            HTTP_STATUS.UNSUPPORTED_MEDIA_TYPE,
+            ERROR_CODES.UNSUPPORTED_FILE_TYPE,
+            expectedType === 'image'
+              ? 'Images only — upload videos via POST /posts/{id}/video'
+              : 'Videos only — upload images via POST /posts/{id}/photo',
+          );
+        }
+        const url = await storeMedia(id, file, type);
+        await posts.setImage(id, url, type.mediaType);
+        await deleteStoredImage(core.imageUrl);
+        return freshPost(id, viewerOf(requester));
+      } finally {
+        await cleanupTempFile(file);
+      }
     },
 
     async removeImage(id: number, requester: Requester): Promise<PostResult> {

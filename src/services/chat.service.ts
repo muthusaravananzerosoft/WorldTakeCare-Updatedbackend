@@ -1,6 +1,8 @@
+import { randomUUID } from 'node:crypto';
 import { AppError } from '../common/errors/app-error.js';
 import { env } from '../config/env.config.js';
 import type {
+  ChatAttachmentRecord,
   ChatMessage,
   ConversationSummary,
   MessagePage,
@@ -10,13 +12,54 @@ import type {
   SendMessageResult,
 } from '../entities/chat.types.js';
 import type { CallEndStatus, CallType } from '../entities/call.types.js';
+import type { ChatMediaStorage } from '../integrations/storage/chat-media.storage.js';
+import { chatMediaStorage } from '../integrations/storage/chat-media.storage.js';
 import { chatRepository, type ChatRepository } from '../repositories/chat.repository.js';
 import { relationshipService, type RelationshipService } from './relationship.service.js';
 
 export interface ChatServiceDeps {
   chat: ChatRepository;
   relationships: RelationshipService;
+  media?: ChatMediaStorage;
   maxMessageLength?: number;
+}
+
+export const MEDIA_MESSAGE_MIME_TYPES: Record<string, 'image' | 'video' | 'file'> = {
+  'image/jpeg': 'image',
+  'image/png': 'image',
+  'image/gif': 'image',
+  'image/webp': 'image',
+  'video/mp4': 'video',
+  'video/webm': 'video',
+  'video/quicktime': 'video',
+  'application/pdf': 'file',
+  'text/plain': 'file',
+  'text/csv': 'file',
+  'application/msword': 'file',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'file',
+  'application/vnd.ms-excel': 'file',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'file',
+  'application/vnd.ms-powerpoint': 'file',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'file',
+  'application/zip': 'file',
+};
+
+/** Keep only a safe display name — never the client's raw path characters. */
+function safeFileName(name: string): string {
+  const base = name.split(/[\\/]/).pop() ?? 'file';
+  return base.replace(/[^\w.\-() ]+/g, '_').slice(0, 120) || 'file';
+}
+
+/** Attachment payload embedded in message meta — the URL is the protected route. */
+function toAttachmentPayload(record: ChatAttachmentRecord) {
+  return {
+    id: record.id,
+    kind: record.kind,
+    url: `/api/v1/chat/attachments/${record.id}`,
+    fileName: record.fileName,
+    mimeType: record.mimeType,
+    sizeBytes: record.sizeBytes,
+  };
 }
 
 // C0 controls except \t \n, DEL, C1 controls, and bidi override characters
@@ -63,6 +106,7 @@ export function callMessageBody(
 
 export function createChatService(deps: ChatServiceDeps) {
   const { chat, relationships } = deps;
+  const media = deps.media ?? chatMediaStorage;
   const maxLength = deps.maxMessageLength ?? env.CHAT_MESSAGE_MAX_LENGTH;
 
   /** 404 unless `userId` is in the conversation (never leak that it exists). */
@@ -108,11 +152,14 @@ export function createChatService(deps: ChatServiceDeps) {
       const lastIds = rows
         .map((r) => r.lastVisibleMessageId)
         .filter((id): id is number => id !== null);
-      const [messages, canMessage] = await Promise.all([
+      const [messages, canMessage, reactionMap] = await Promise.all([
         chat.findMessagesByIds(lastIds),
         Promise.all(rows.map((r) => relationships.canInteract(userId, r.otherUser.id))),
+        chat.reactionsForMessages(lastIds),
       ]);
-      const byId = new Map(messages.map((m) => [m.id, m]));
+      const byId = new Map(
+        messages.map((m) => [m.id, { ...m, reactions: reactionMap.get(m.id) ?? [] }]),
+      );
       const conversations: ConversationSummary[] = rows.map((r, i) => {
         const last = r.lastVisibleMessageId === null ? undefined : byId.get(r.lastVisibleMessageId);
         const other = {
@@ -140,6 +187,10 @@ export function createChatService(deps: ChatServiceDeps) {
       options: { before?: number | undefined; after?: number | undefined; limit: number },
     ): Promise<MessagePage> {
       const { other } = await requireMembership(conversationId, userId);
+      const attachReactions = async (rows: ChatMessage[]) => {
+        const map = await chat.reactionsForMessages(rows.map((m) => m.id));
+        return rows.map((m) => withStatus({ ...m, reactions: map.get(m.id) ?? [] }, userId, other));
+      };
       if (options.after !== undefined) {
         const rows = await chat.findMessagesAfter(
           conversationId,
@@ -147,7 +198,7 @@ export function createChatService(deps: ChatServiceDeps) {
           options.after,
           options.limit,
         );
-        return { messages: rows.map((m) => withStatus(m, userId, other)), nextCursor: null };
+        return { messages: await attachReactions(rows), nextCursor: null };
       }
       const rows = await chat.findMessagesBefore(
         conversationId,
@@ -158,20 +209,83 @@ export function createChatService(deps: ChatServiceDeps) {
       const hasMore = rows.length > options.limit;
       const page = rows.slice(0, options.limit);
       // Oldest → newest so clients can append directly.
-      const messages = page.reverse().map((m) => withStatus(m, userId, other));
+      const messages = await attachReactions(page.reverse());
       return { messages, nextCursor: hasMore ? (messages[0]?.id ?? null) : null };
     },
 
+    /** Multipart upload → chat_attachments row; the file lands in the private store. */
+    async uploadAttachment(
+      userId: number,
+      conversationId: number,
+      file: { buffer: Buffer; mimetype: string; originalname: string; size: number },
+    ) {
+      const { other } = await requireMembership(conversationId, userId);
+      await relationships.assertCanInteract(userId, other.userId);
+      const kind = MEDIA_MESSAGE_MIME_TYPES[file.mimetype];
+      if (!kind) throw AppError.badRequest(`Unsupported file type: ${file.mimetype}`);
+      const fileName = safeFileName(file.originalname);
+      const storageKey = `${conversationId}/${randomUUID()}-${fileName}`;
+      await media.put(storageKey, file.buffer);
+      const attachment = await chat.insertAttachment({
+        conversationId,
+        uploaderId: userId,
+        kind,
+        fileName,
+        mimeType: file.mimetype,
+        sizeBytes: file.size,
+        storageKey,
+      });
+      return { attachment: toAttachmentPayload(attachment) };
+    },
+
+    /** Streams an attachment to a conversation participant (download route). */
+    async openAttachment(userId: number, attachmentId: number) {
+      const attachment = await chat.findAttachmentById(attachmentId);
+      if (!attachment) throw AppError.notFound('Attachment not found');
+      await requireMembership(attachment.conversationId, userId);
+      // Block access when the carrying message was deleted for everyone.
+      if (attachment.messageId !== null) {
+        const msg = await chat.findMessageById(attachment.messageId);
+        if (msg?.deletedForAll) throw AppError.notFound('Attachment not found');
+      }
+      if (!(await media.exists(attachment.storageKey)))
+        throw AppError.notFound('Attachment not found');
+      return { attachment, path: media.resolve(attachment.storageKey) };
+    },
+
     async sendMessage(userId: number, input: SendMessageInput): Promise<SendMessageResult> {
-      const text = sanitizeMessageText(input.text);
-      if (!text) throw AppError.badRequest('Message cannot be empty');
+      let kind: ChatMessage['kind'] = 'text';
+      let meta: Record<string, unknown> | null = null;
+      const text = sanitizeMessageText(input.text ?? '');
+
+      // Media message: the attachment defines conversation + kind; text is an optional caption.
+      let attachment: ChatAttachmentRecord | null = null;
+      if (input.attachmentId !== undefined) {
+        attachment = await chat.findAttachmentById(input.attachmentId);
+        if (!attachment || attachment.uploaderId !== userId)
+          throw AppError.notFound('Attachment not found');
+        if (attachment.messageId !== null)
+          throw AppError.badRequest('Attachment is already used by another message');
+        if (input.conversationId !== undefined && input.conversationId !== attachment.conversationId)
+          throw AppError.badRequest('Attachment belongs to a different conversation');
+        if (input.toUserId !== undefined)
+          throw AppError.badRequest('Media messages must target the attachment conversation');
+        kind = attachment.kind;
+        meta = { attachment: toAttachmentPayload(attachment) };
+      } else {
+        if (!text) throw AppError.badRequest('Message cannot be empty');
+      }
       if (text.length > maxLength) {
         throw AppError.badRequest(`Message is too long (max ${maxLength} characters)`);
       }
 
       let conversationId: number;
       let recipientId: number;
-      if (input.conversationId !== undefined) {
+      if (attachment) {
+        conversationId = attachment.conversationId;
+        recipientId = (await requireMembership(conversationId, userId)).other.userId;
+        await relationships.assertCanInteract(userId, recipientId);
+      } else if (input.conversationId !== undefined) {
         conversationId = input.conversationId;
         recipientId = (await requireMembership(conversationId, userId)).other.userId;
         await relationships.assertCanInteract(userId, recipientId);
@@ -192,11 +306,139 @@ export function createChatService(deps: ChatServiceDeps) {
       const message = await chat.insertMessage({
         conversationId,
         senderId: userId,
-        kind: 'text',
+        kind,
         body: text,
+        meta,
         clientMsgId: input.clientMsgId ?? null,
       });
+      if (attachment) await chat.attachToMessage(attachment.id, message.id);
       return { message: { ...message, status: 'sent' }, recipientId, duplicate: false };
+    },
+
+    /** Edit own text message — media/call/system kinds are immutable. */
+    async editMessage(userId: number, messageId: number, rawText: string) {
+      const message = await chat.findMessageById(messageId);
+      if (!message) throw AppError.notFound('Message not found');
+      if (message.senderId !== userId) throw AppError.forbidden('You can only edit your own messages');
+      if (message.deletedForAll) throw AppError.notFound('Message not found');
+      if (message.kind !== 'text') throw AppError.badRequest('Only text messages can be edited');
+      const text = sanitizeMessageText(rawText);
+      if (!text) throw AppError.badRequest('Message cannot be empty');
+      if (text.length > maxLength)
+        throw AppError.badRequest(`Message is too long (max ${maxLength} characters)`);
+      const { other } = await requireMembership(message.conversationId, userId);
+      await chat.updateMessageText(messageId, text);
+      const updated = (await chat.findMessageById(messageId))!;
+      updated.reactions = (await chat.reactionsForMessages([messageId])).get(messageId) ?? [];
+      return { message: withStatus(updated, userId, other), otherUserId: other.userId };
+    },
+
+    /** Sender-only tombstone: content masked for everyone, message stays in order. */
+    async deleteForEveryone(userId: number, messageId: number) {
+      const message = await chat.findMessageById(messageId);
+      if (!message || message.deletedForAll) throw AppError.notFound('Message not found');
+      if (message.senderId !== userId)
+        throw AppError.forbidden('You can only delete your own messages');
+      const { other } = await requireMembership(message.conversationId, userId);
+      await chat.markDeletedForAll(messageId);
+      // Tombstoned media: also drop the underlying file (meta is masked but storage would linger).
+      const att = await chat.attachmentForMessage(messageId);
+      if (att) await media.delete(att.storageKey);
+      return {
+        messageId,
+        conversationId: message.conversationId,
+        otherUserId: other.userId,
+        deleted: true,
+      };
+    },
+
+    async setReaction(userId: number, messageId: number, emoji: string) {
+      const message = await chat.findMessageById(messageId);
+      if (!message || message.deletedForAll) throw AppError.notFound('Message not found');
+      const { other } = await requireMembership(message.conversationId, userId);
+      await chat.upsertReaction(messageId, userId, emoji);
+      return {
+        messageId,
+        conversationId: message.conversationId,
+        userId,
+        emoji,
+        otherUserId: other.userId,
+      };
+    },
+
+    async removeReaction(userId: number, messageId: number) {
+      const message = await chat.findMessageById(messageId);
+      if (!message) throw AppError.notFound('Message not found');
+      const { other } = await requireMembership(message.conversationId, userId);
+      await chat.deleteReaction(messageId, userId);
+      return {
+        messageId,
+        conversationId: message.conversationId,
+        userId,
+        emoji: null,
+        otherUserId: other.userId,
+      };
+    },
+
+    async pinMessage(userId: number, conversationId: number, messageId: number) {
+      const { other } = await requireMembership(conversationId, userId);
+      const message = await chat.findMessageById(messageId);
+      if (!message || message.conversationId !== conversationId || message.deletedForAll)
+        throw AppError.notFound('Message not found');
+      await chat.pinMessage(conversationId, messageId, userId);
+      return { conversationId, messageId, pinnedBy: userId, otherUserId: other.userId };
+    },
+
+    async unpinMessage(userId: number, conversationId: number, messageId: number) {
+      const { other } = await requireMembership(conversationId, userId);
+      const message = await chat.findMessageById(messageId);
+      if (!message || message.conversationId !== conversationId)
+        throw AppError.notFound('Message not found');
+      await chat.unpinMessage(conversationId, messageId);
+      return { conversationId, messageId, otherUserId: other.userId };
+    },
+
+    async listPins(userId: number, conversationId: number) {
+      await requireMembership(conversationId, userId);
+      const pinned = await chat.listPinnedMessages(conversationId, userId);
+      const ids = pinned.map((p) => p.message.id);
+      const reactionMap = await chat.reactionsForMessages(ids);
+      return {
+        pins: pinned.map((p) => ({
+          message: { ...p.message, reactions: reactionMap.get(p.message.id) ?? [] },
+          pinnedBy: p.pinnedBy,
+          pinnedAt: p.pinnedAt,
+        })),
+      };
+    },
+
+    async searchMessages(
+      userId: number,
+      conversationId: number,
+      q: string,
+      options: { before?: number | undefined; limit: number },
+    ): Promise<MessagePage> {
+      const { other } = await requireMembership(conversationId, userId);
+      const needle = sanitizeMessageText(q);
+      if (needle.length < 2) throw AppError.badRequest('Search needs at least 2 characters');
+      // Escape LIKE wildcards so % and _ in the query are literal.
+      const escaped = needle.replace(/[\\%_]/g, (ch) => `\\${ch}`);
+      const rows = await chat.searchMessages(
+        conversationId,
+        userId,
+        escaped,
+        options.before ?? null,
+        options.limit + 1,
+      );
+      const hasMore = rows.length > options.limit;
+      const page = rows.slice(0, options.limit);
+      const reactionMap = await chat.reactionsForMessages(page.map((m) => m.id));
+      const messages = page
+        .reverse()
+        .map((m) =>
+          withStatus({ ...m, reactions: reactionMap.get(m.id) ?? [] }, userId, other),
+        );
+      return { messages, nextCursor: hasMore ? (messages[0]?.id ?? null) : null };
     },
 
     /** Call summary bubble (missed / declined / duration) written by the call service. */

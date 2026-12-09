@@ -25,6 +25,7 @@ function baseRow(overrides: Partial<ProfileUserRow> = {}): ProfileUserRow {
     lname: 'G',
     profile_img: null,
     img: null,
+    bg_music: null,
     sex: 1,
     dob: 631152000, // 1990-01-01 UTC
     marital_status: 1,
@@ -85,6 +86,10 @@ function fakeProfiles(row: ProfileUserRow | null = baseRow()) {
       c2_code: 'CA',
       c2_name: 'Canada',
     })),
+    findPlanning: vi.fn(async () => [
+      { fcon_id: 37, con_code: 'CA', con_name: 'Canada' },
+      { fcon_id: 14, con_code: 'AM', con_name: 'Armenia' },
+    ]),
     saveProfile: vi.fn(async (_id: number, w: ProfileWrite) => void writes.push(w)),
     findNewestMembers: vi.fn(async () => [
       {
@@ -231,7 +236,9 @@ describe('profile service', () => {
     expect(profile.visitedCountries[1]!.country.name).toBe('India');
     expect(profile.visitedCountries[1]!.states).toEqual([]);
 
-    expect(profile.visitingCountries.map((c) => c.code)).toEqual(['IN', 'CA']);
+    // currently visiting is max 1 — only the fcon1 slot is exposed
+    expect(profile.visitingCountries.map((c) => c.code)).toEqual(['IN']);
+    expect(profile.planningCountries.map((c) => c.code)).toEqual(['CA', 'AM']);
     expect(profile.profileImage).toBeNull();
   });
 
@@ -272,7 +279,8 @@ describe('profile service', () => {
         { countryCode: 'US', stateIds: [4162] },
         { countryCode: 'IN', stateIds: [] },
       ],
-      visitingCountries: ['IN', 'CA'],
+      visitingCountries: ['IN'],
+      planningCountries: ['CA', 'AM'],
     });
 
     expect(writes).toHaveLength(1);
@@ -303,7 +311,8 @@ describe('profile service', () => {
       { countryId: 231, stateIds: [4162] },
       { countryId: 102, stateIds: [] },
     ]);
-    expect(w.visiting).toEqual([102, 37]);
+    expect(w.visiting).toEqual([102]);
+    expect(w.planning).toEqual([37, 14]);
   });
 
   it('round-trips custom traits mixed with presets, normalized and deduped', async () => {
@@ -468,6 +477,66 @@ describe('profile service', () => {
     await expect(
       svc.updateProfile(861, {}, { coverImage: fake }),
     ).rejects.toMatchObject({ statusCode: 415 });
+  });
+
+  it('stores a background music MP3 inside the profile save and deletes the old file', async () => {
+    const oldMusic = 'https://api.test/uploads/member-music/861/old.mp3';
+    const { profiles, writes } = fakeProfiles(baseRow({ bg_music: oldMusic }));
+    const { storage, deleted } = fakeStorage();
+    const svc = createProfileService({ profiles, reference: fakeReference(), storage, favorites: fakeFavorites() });
+
+    const mp3 = Buffer.concat([Buffer.from('ID3', 'ascii'), Buffer.alloc(64)]);
+    const file = { mimetype: 'audio/mpeg', buffer: mp3, size: mp3.length } as Express.Multer.File;
+
+    await svc.updateProfile(861, {}, { backgroundMusic: file });
+
+    expect(writes[0]!.columns.bg_music).toMatch(
+      /^https:\/\/api\.test\/uploads\/member-music\/861\/.+\.mp3$/,
+    );
+    expect(deleted).toEqual(['member-music/861/old.mp3']);
+  });
+
+  it('clears background music via removeBackgroundMusic and leaves it untouched otherwise', async () => {
+    const { profiles, writes } = fakeProfiles(
+      baseRow({ bg_music: 'https://api.test/uploads/member-music/861/song.mp3' }),
+    );
+    const { storage, deleted } = fakeStorage();
+    const svc = createProfileService({ profiles, reference: fakeReference(), storage, favorites: fakeFavorites() });
+
+    await svc.updateProfile(861, { removeBackgroundMusic: true });
+    expect(writes[0]!.columns.bg_music).toBeNull();
+    expect(deleted).toEqual(['member-music/861/song.mp3']);
+
+    await svc.updateProfile(861, { personal: { firstName: 'A', lastName: 'B' } });
+    expect(writes[1]!.columns.bg_music).toBeUndefined();
+  });
+
+  it('rejects non-MP3 content and oversized audio for background music', async () => {
+    const { profiles } = fakeProfiles();
+    const svc = createProfileService({
+      profiles,
+      reference: fakeReference(),
+      storage: fakeStorage().storage,
+      favorites: fakeFavorites(),
+    });
+
+    const fakeMp3 = {
+      mimetype: 'audio/mpeg',
+      buffer: Buffer.from('<?php echo 1; ?>'),
+      size: 15,
+    } as Express.Multer.File;
+    await expect(
+      svc.updateProfile(861, {}, { backgroundMusic: fakeMp3 }),
+    ).rejects.toMatchObject({ statusCode: 415 });
+
+    const bigMp3 = {
+      mimetype: 'audio/mpeg',
+      buffer: Buffer.from('ID3'),
+      size: 10 * 1024 * 1024 + 1,
+    } as Express.Multer.File;
+    await expect(
+      svc.updateProfile(861, {}, { backgroundMusic: bigMp3 }),
+    ).rejects.toMatchObject({ statusCode: 400 });
   });
 
   it('lists newest members as homepage cards with resolved country, age and online flag', async () => {

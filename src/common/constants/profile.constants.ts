@@ -62,7 +62,10 @@ export const LOOKING_TO_MEET_OPTIONS = [
 ] as const;
 
 export const MAX_NATIONALITIES = 5;
-export const MAX_VISITING_COUNTRIES = 2;
+/** "Currently visiting" is a single country in the new UI. */
+export const MAX_VISITING_COUNTRIES = 1;
+/** "Planning to visit" list — up to two countries. */
+export const MAX_PLANNING_COUNTRIES = 2;
 
 export function maritalStatusId(value: string): number | undefined {
   return MARITAL_STATUS_OPTIONS.find((o) => o.value === value)?.id;

@@ -35,10 +35,33 @@ export const listMessagesQuerySchema = z
     message: 'Use either before or after, not both',
   });
 
-export const sendMessageBodySchema = z.object({
-  text,
-  clientMsgId: clientMsgIdSchema.optional(),
+export const sendMessageBodySchema = z
+  .object({
+    /** Caption for media messages; required for text. */
+    text: text.optional(),
+    /** From POST /conversations/:id/attachments — makes this a media message. */
+    attachmentId: bodyId.optional(),
+    clientMsgId: clientMsgIdSchema.optional(),
+  })
+  .refine((b) => b.attachmentId !== undefined || (b.text ?? '').trim().length > 0, {
+    message: 'text or attachmentId is required',
+    path: ['text'],
+  });
+
+export const editMessageBodySchema = z.object({ text });
+
+/** Emoji reaction — a short unicode run, e.g. "👍", "❤️", "🔥". */
+export const reactionBodySchema = z.object({
+  emoji: z.string().trim().min(1).max(16),
 });
+
+export const searchMessagesQuerySchema = z.object({
+  q: z.string().trim().min(2, 'Search needs at least 2 characters').max(200),
+  before: id.optional(),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+});
+
+export const messageIdParamBodySchema = z.object({ messageId: bodyId });
 
 export const markReadBodySchema = z.object({ messageId: bodyId.optional() }).default({});
 
@@ -50,11 +73,23 @@ export const socketSendMessageSchema = z
   .object({
     conversationId: bodyId.optional(),
     toUserId: bodyId.optional(),
-    text,
+    text: text.optional(),
+    attachmentId: bodyId.optional(),
     clientMsgId: clientMsgIdSchema.optional(),
   })
-  .refine((b) => (b.conversationId === undefined) !== (b.toUserId === undefined), {
-    message: 'Provide exactly one of conversationId or toUserId',
+  .refine(
+    (b) => {
+      // attachmentId already pins the conversation — no toUserId allowed with it.
+      if (b.attachmentId !== undefined) return b.toUserId === undefined;
+      return (b.conversationId === undefined) !== (b.toUserId === undefined);
+    },
+    {
+      message: 'Provide conversationId or toUserId; media sends use attachmentId only',
+    },
+  )
+  .refine((b) => b.attachmentId !== undefined || (b.text ?? '').trim().length > 0, {
+    message: 'text or attachmentId is required',
+    path: ['text'],
   });
 
 export const socketReceiptSchema = z.object({

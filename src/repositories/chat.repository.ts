@@ -1,9 +1,12 @@
 import { databaseClient } from '../database/client.js';
 import type {
+  ChatAttachmentRecord,
   ChatMessage,
   ChatParty,
   ConversationParticipantRecord,
+  MediaMessageKind,
   MessageKind,
+  MessageReaction,
 } from '../entities/chat.types.js';
 
 export interface InsertMessageData {
@@ -61,6 +64,48 @@ export interface ChatRepository {
   latestMessageId(conversationId: number): Promise<number | null>;
   deleteForUser(messageId: number, userId: number): Promise<void>;
   unreadTotal(userId: number): Promise<number>;
+
+  // ---- attachments ----
+  insertAttachment(data: {
+    conversationId: number;
+    uploaderId: number;
+    kind: MediaMessageKind;
+    fileName: string;
+    mimeType: string;
+    sizeBytes: number;
+    storageKey: string;
+  }): Promise<ChatAttachmentRecord>;
+  findAttachmentById(id: number): Promise<ChatAttachmentRecord | null>;
+  /** Links an uploaded attachment to the message that carries it. */
+  attachToMessage(attachmentId: number, messageId: number): Promise<void>;
+  attachmentForMessage(messageId: number): Promise<ChatAttachmentRecord | null>;
+
+  // ---- edit / delete-for-everyone ----
+  updateMessageText(messageId: number, body: string): Promise<void>;
+  markDeletedForAll(messageId: number): Promise<void>;
+
+  // ---- reactions ----
+  upsertReaction(messageId: number, userId: number, emoji: string): Promise<void>;
+  deleteReaction(messageId: number, userId: number): Promise<void>;
+  reactionsForMessages(ids: number[]): Promise<Map<number, MessageReaction[]>>;
+
+  // ---- pins ----
+  pinMessage(conversationId: number, messageId: number, userId: number): Promise<void>;
+  unpinMessage(conversationId: number, messageId: number): Promise<void>;
+  pinnedMessageIds(conversationId: number): Promise<Set<number>>;
+  listPinnedMessages(
+    conversationId: number,
+    userId: number,
+  ): Promise<{ message: ChatMessage; pinnedBy: number; pinnedAt: string }[]>;
+
+  // ---- search ----
+  searchMessages(
+    conversationId: number,
+    userId: number,
+    q: string,
+    before: number | null,
+    limit: number,
+  ): Promise<ChatMessage[]>;
 }
 
 interface MessageRow {
@@ -72,10 +117,12 @@ interface MessageRow {
   meta: string | Record<string, unknown> | null;
   client_msg_id: string | null;
   created_at: Date;
+  edited_at: Date | null;
+  deleted_for_all_at: Date | null;
 }
 
 const MESSAGE_COLUMNS =
-  'm.msg_id, m.conv_id, m.sender_id, m.kind, m.body, m.meta, m.client_msg_id, m.created_at';
+  'm.msg_id, m.conv_id, m.sender_id, m.kind, m.body, m.meta, m.client_msg_id, m.created_at, m.edited_at, m.deleted_for_all_at';
 
 /** Messages the user deleted "for me" are hidden everywhere for that user. */
 const VISIBLE_TO_USER = `NOT EXISTS (SELECT 1 FROM chat_message_deletions d
@@ -98,14 +145,47 @@ function toIso(value: Date | string | null): string | null {
 }
 
 export function mapMessage(row: MessageRow): ChatMessage {
+  const deleted = row.deleted_for_all_at !== null;
   return {
     id: Number(row.msg_id),
     conversationId: Number(row.conv_id),
     senderId: Number(row.sender_id),
     kind: row.kind,
-    body: row.body,
-    meta: parseMeta(row.meta),
+    // Delete-for-everyone leaves a tombstone: content masked, flag set.
+    body: deleted ? '' : row.body,
+    meta: deleted ? null : parseMeta(row.meta),
     clientMsgId: row.client_msg_id,
+    createdAt: toIso(row.created_at)!,
+    editedAt: deleted ? null : toIso(row.edited_at),
+    deletedForAll: deleted,
+    reactions: [],
+  };
+}
+
+interface AttachmentRow {
+  att_id: number | string;
+  conv_id: number | string;
+  uploader_id: number | string;
+  msg_id: number | string | null;
+  kind: MediaMessageKind;
+  file_name: string;
+  mime_type: string;
+  size_bytes: number | string;
+  storage_key: string;
+  created_at: Date;
+}
+
+function mapAttachment(row: AttachmentRow): ChatAttachmentRecord {
+  return {
+    id: Number(row.att_id),
+    conversationId: Number(row.conv_id),
+    uploaderId: Number(row.uploader_id),
+    messageId: row.msg_id === null ? null : Number(row.msg_id),
+    kind: row.kind,
+    fileName: row.file_name,
+    mimeType: row.mime_type,
+    sizeBytes: Number(row.size_bytes),
+    storageKey: row.storage_key,
     createdAt: toIso(row.created_at)!,
   };
 }
@@ -324,9 +404,162 @@ export const chatRepository: ChatRepository = {
          FROM chat_conversation_participants p
          JOIN chat_messages m ON m.conv_id = p.conv_id
         WHERE p.user_id = ? AND m.msg_id > p.last_read_message_id AND m.sender_id <> ?
-          AND ${VISIBLE_TO_USER}`,
+          AND m.deleted_for_all_at IS NULL AND ${VISIBLE_TO_USER}`,
       [userId, userId, userId],
     );
     return Number(rows[0]?.total ?? 0);
+  },
+
+  async insertAttachment(data) {
+    const result = await databaseClient.execute(
+      `INSERT INTO chat_attachments
+         (conv_id, uploader_id, kind, file_name, mime_type, size_bytes, storage_key)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [
+        data.conversationId,
+        data.uploaderId,
+        data.kind,
+        data.fileName,
+        data.mimeType,
+        data.sizeBytes,
+        data.storageKey,
+      ],
+    );
+    const id = Number(result.insertId);
+    const created = await this.findAttachmentById(id);
+    if (!created) throw new Error('Attachment insert failed');
+    return created;
+  },
+
+  async findAttachmentById(id) {
+    const rows = await databaseClient.query<AttachmentRow>(
+      `SELECT att_id, conv_id, uploader_id, msg_id, kind, file_name, mime_type,
+              size_bytes, storage_key, created_at
+         FROM chat_attachments WHERE att_id = ? LIMIT 1`,
+      [id],
+    );
+    return rows[0] ? mapAttachment(rows[0]) : null;
+  },
+
+  async attachToMessage(attachmentId, messageId) {
+    await databaseClient.execute(
+      'UPDATE chat_attachments SET msg_id = ? WHERE att_id = ?',
+      [messageId, attachmentId],
+    );
+  },
+
+  async attachmentForMessage(messageId) {
+    const rows = await databaseClient.query<AttachmentRow>(
+      `SELECT att_id, conv_id, uploader_id, msg_id, kind, file_name, mime_type,
+              size_bytes, storage_key, created_at
+         FROM chat_attachments WHERE msg_id = ? LIMIT 1`,
+      [messageId],
+    );
+    return rows[0] ? mapAttachment(rows[0]) : null;
+  },
+
+  async updateMessageText(messageId, body) {
+    await databaseClient.execute(
+      `UPDATE chat_messages
+          SET body = ?, edited_at = CURRENT_TIMESTAMP(3)
+        WHERE msg_id = ? AND deleted_for_all_at IS NULL`,
+      [body, messageId],
+    );
+  },
+
+  async markDeletedForAll(messageId) {
+    await databaseClient.execute(
+      'UPDATE chat_messages SET deleted_for_all_at = CURRENT_TIMESTAMP(3) WHERE msg_id = ?',
+      [messageId],
+    );
+  },
+
+  async upsertReaction(messageId, userId, emoji) {
+    await databaseClient.execute(
+      `INSERT INTO chat_message_reactions (msg_id, user_id, emoji)
+       VALUES (?, ?, ?)
+       ON DUPLICATE KEY UPDATE emoji = VALUES(emoji)`,
+      [messageId, userId, emoji],
+    );
+  },
+
+  async deleteReaction(messageId, userId) {
+    await databaseClient.execute(
+      'DELETE FROM chat_message_reactions WHERE msg_id = ? AND user_id = ?',
+      [messageId, userId],
+    );
+  },
+
+  async reactionsForMessages(ids) {
+    const map = new Map<number, MessageReaction[]>();
+    if (ids.length === 0) return map;
+    const rows = await databaseClient.query<{
+      msg_id: number | string;
+      user_id: number | string;
+      emoji: string;
+    }>(
+      `SELECT msg_id, user_id, emoji FROM chat_message_reactions
+        WHERE msg_id IN (?) ORDER BY created_at`,
+      [ids],
+    );
+    for (const row of rows) {
+      const id = Number(row.msg_id);
+      const list = map.get(id) ?? [];
+      list.push({ userId: Number(row.user_id), emoji: row.emoji });
+      map.set(id, list);
+    }
+    return map;
+  },
+
+  async pinMessage(conversationId, messageId, userId) {
+    await databaseClient.execute(
+      'INSERT IGNORE INTO chat_message_pins (conv_id, msg_id, pinned_by) VALUES (?, ?, ?)',
+      [conversationId, messageId, userId],
+    );
+  },
+
+  async unpinMessage(conversationId, messageId) {
+    await databaseClient.execute(
+      'DELETE FROM chat_message_pins WHERE conv_id = ? AND msg_id = ?',
+      [conversationId, messageId],
+    );
+  },
+
+  async pinnedMessageIds(conversationId) {
+    const rows = await databaseClient.query<{ msg_id: number | string }>(
+      'SELECT msg_id FROM chat_message_pins WHERE conv_id = ?',
+      [conversationId],
+    );
+    return new Set(rows.map((r) => Number(r.msg_id)));
+  },
+
+  async listPinnedMessages(conversationId, userId) {
+    const rows = await databaseClient.query<
+      MessageRow & { pinned_by: number | string; pinned_at: Date }
+    >(
+      `SELECT ${MESSAGE_COLUMNS}, p.pinned_by, p.created_at AS pinned_at
+         FROM chat_message_pins p
+         JOIN chat_messages m ON m.msg_id = p.msg_id
+        WHERE p.conv_id = ? AND ${VISIBLE_TO_USER}
+        ORDER BY p.created_at DESC`,
+      [conversationId, userId],
+    );
+    return rows.map((r) => ({
+      message: mapMessage(r),
+      pinnedBy: Number(r.pinned_by),
+      pinnedAt: toIso(r.pinned_at)!,
+    }));
+  },
+
+  async searchMessages(conversationId, userId, q, before, limit) {
+    const rows = await databaseClient.query<MessageRow>(
+      `SELECT ${MESSAGE_COLUMNS} FROM chat_messages m
+        WHERE m.conv_id = ? AND m.msg_id < ? AND ${VISIBLE_TO_USER}
+          AND m.deleted_for_all_at IS NULL AND m.kind IN ('text', 'image', 'video', 'file')
+          AND m.body LIKE ? ESCAPE '\\\\'
+        ORDER BY m.msg_id DESC LIMIT ?`,
+      [conversationId, before ?? Number.MAX_SAFE_INTEGER, userId, `%${q}%`, limit],
+    );
+    return rows.map(mapMessage);
   },
 };

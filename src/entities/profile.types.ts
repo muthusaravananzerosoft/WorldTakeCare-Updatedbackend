@@ -2,9 +2,9 @@ import type { CardFriendStatus } from './friend.types.js';
 
 /**
  * Member profile — the legacy account-page sections (Profile, Location,
- * Visited Countries, Country I am Visiting Now) unified into one API
- * resource backed by `user` columns + user_country_visited /
- * user_visiting_country rows.
+ * Visited Countries, Country I am Visiting Now, Planning to Visit) unified
+ * into one API resource backed by `user` columns + user_country_visited /
+ * user_visiting_country / user_planning_countries rows.
  */
 
 export type SexValue = 'male' | 'female';
@@ -153,11 +153,16 @@ export interface UpdateProfileInput {
     secondary?: LocationInput;
   };
   visitedCountries?: VisitedCountryInput[];
+  /** Currently visiting — ISO codes, max MAX_VISITING_COUNTRIES (1). */
   visitingCountries?: string[];
+  /** Planning to visit — ISO codes, max MAX_PLANNING_COUNTRIES (2). */
+  planningCountries?: string[];
   /** Clears user.profile_img (ignored when a new profileImage file is sent). */
   removeProfileImage?: boolean;
   /** Clears user.img — the profile cover/avatar image. */
   removeCoverImage?: boolean;
+  /** Clears user.bg_music — the profile background music MP3. */
+  removeBackgroundMusic?: boolean;
 }
 
 // ---- Output (GET response / PUT echo) -------------------------------------
@@ -203,6 +208,8 @@ export interface MemberProfile {
   profileImage: string | null;
   /** Absolute URL of the cover/avatar image shown on the profile page (user.img). */
   coverImage: string | null;
+  /** Absolute URL of the profile background music MP3 (user.bg_music). */
+  backgroundMusic: string | null;
   personal: PersonalProfile;
   location: {
     primary: LocationProfile;
@@ -210,6 +217,7 @@ export interface MemberProfile {
   };
   visitedCountries: VisitedCountry[];
   visitingCountries: CountryRef[];
+  planningCountries: CountryRef[];
 }
 
 /** Location subset shown on the public member page — zip/timezone stay private. */
@@ -231,12 +239,15 @@ export interface PublicMemberProfile extends Omit<PersonalProfile, 'dob'> {
   online: boolean;
   profileImage: string | null;
   coverImage: string | null;
+  /** Absolute URL of the profile background music MP3 (user.bg_music). */
+  backgroundMusic: string | null;
   location: {
     primary: PublicMemberLocation;
     secondary: PublicMemberLocation;
   };
   visitedCountries: VisitedCountry[];
   visitingCountries: CountryRef[];
+  planningCountries: CountryRef[];
   /** True when the requesting user favourited this member. */
   isFavorite: boolean;
   /** Viewer's friend relation to this member ('none' for guests). */

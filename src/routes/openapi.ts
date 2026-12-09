@@ -370,7 +370,7 @@ export const openApiDocument = {
       get: {
         tags: ['users'],
         summary:
-          'Own member profile — personal details, primary/secondary locations, visited and visiting countries with resolved names + computed age.',
+          'Own member profile — personal details, primary/secondary locations, visited countries, currently-visiting country and planning-to-visit countries with resolved names + computed age.',
         operationId: 'getMyProfile',
         security: [{ bearerAuth: [] }],
         responses: {
@@ -387,7 +387,7 @@ export const openApiDocument = {
       put: {
         tags: ['users'],
         summary:
-          'Save the member profile in one call (legacy account page) — text sections, profile photo and cover image together. Send JSON for text-only updates; send multipart/form-data with a `profile` JSON field plus optional `profileImage`/`coverImage` files to change images. removeProfileImage/removeCoverImage flags clear them.',
+          'Save the member profile in one call (legacy account page) — text sections, profile photo, cover image and background music together. Send JSON for text-only updates; send multipart/form-data with a `profile` JSON field plus optional `profileImage`/`coverImage`/`backgroundMusic` files to change media. removeProfileImage/removeCoverImage/removeBackgroundMusic flags clear them.',
         operationId: 'updateMyProfile',
         security: [{ bearerAuth: [] }],
         requestBody: {
@@ -406,12 +406,17 @@ export const openApiDocument = {
                   profileImage: {
                     type: 'string',
                     format: 'binary',
-                    description: 'New profile photo (user.profile_img); JPG/PNG/WebP, max 2 MB',
+                    description: 'New profile photo (user.profile_img); JPG/PNG/WebP, max 15 MB',
                   },
                   coverImage: {
                     type: 'string',
                     format: 'binary',
-                    description: 'New cover/avatar image (user.img); JPG/PNG/WebP, max 2 MB',
+                    description: 'New cover/avatar image (user.img); JPG/PNG/WebP, max 15 MB',
+                  },
+                  backgroundMusic: {
+                    type: 'string',
+                    format: 'binary',
+                    description: 'New background music for the profile page (user.bg_music); MP3 only, max 10 MB',
                   },
                 },
               },
@@ -427,7 +432,7 @@ export const openApiDocument = {
           },
           '400': { description: 'Validation failed, unknown references or state↔country mismatch' },
           '401': { description: 'Missing or invalid access token' },
-          '415': { description: 'An uploaded file is not a valid JPG/PNG/WebP image' },
+          '415': { description: 'An uploaded file is not a valid JPG/PNG/WebP image or MP3' },
         },
       },
     },
@@ -469,7 +474,7 @@ export const openApiDocument = {
         responses: {
           '200': {
             description:
-              'member: id, username, online, profileImage, coverImage, first/last name, sex, age, maritalStatus, race/religion/height/education, languages, traits, nationalities, lookingToMeet, writeSomething/about, primary/secondary location (country/state/city), visitedCountries, visitingCountries',
+              'member: id, username, online, profileImage, coverImage, backgroundMusic, first/last name, sex, age, maritalStatus, race/religion/height/education, languages, traits, nationalities, lookingToMeet, writeSomething/about, primary/secondary location (country/state/city), visitedCountries, visitingCountries, planningCountries',
           },
           '404': { description: 'Member not found or not publicly visible' },
         },
@@ -599,16 +604,16 @@ export const openApiDocument = {
       },
       post: {
         tags: ['posts'],
-        summary: 'Create a story or status post (JSON, or multipart with an optional image)',
+        summary: 'Create a story or status post (JSON, or multipart with an optional image/video)',
         operationId: 'createPost',
         security: [{ bearerAuth: [] }],
-        requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/PostCreateRequest' } }, 'multipart/form-data': { schema: { type: 'object', required: ['post'], properties: { post: { type: 'string', description: 'PostCreateRequest as a JSON string' }, image: { type: 'string', format: 'binary', description: 'Optional JPG/PNG/GIF/WebP, max 5 MB' } } } } } },
+        requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/PostCreateRequest' } }, 'multipart/form-data': { schema: { type: 'object', required: ['post'], properties: { post: { type: 'string', description: 'PostCreateRequest as a JSON string' }, image: { type: 'string', format: 'binary', description: 'Optional image: JPG/PNG/GIF/WebP, max 15 MB' }, video: { type: 'string', format: 'binary', description: 'Optional video: MP4/MOV/WebM, max 200 MB (send image OR video, not both)' } } } } } },
         responses: {
-          '201': { description: 'Post created', content: { 'application/json': { schema: { $ref: '#/components/schemas/PostResponse' } } } },
+          '201': { description: 'Post created — mediaType is image or video', content: { 'application/json': { schema: { $ref: '#/components/schemas/PostResponse' } } } },
           '400': { description: 'Validation failed (imageUrl strings are rejected — upload the file)' },
           '401': { description: 'Missing or invalid token' },
-          '413': { description: 'Image larger than 5 MB' },
-          '415': { description: 'Not a JPG/PNG/GIF/WebP image' },
+          '413': { description: 'Image larger than 15 MB / video larger than 200 MB' },
+          '415': { description: 'Not a valid image (JPG/PNG/GIF/WebP) or video (MP4/MOV/WebM)' },
         },
       },
     },
@@ -695,28 +700,62 @@ export const openApiDocument = {
     '/posts/{id}/image': {
       post: {
         tags: ['posts'],
-        summary: 'Upload or replace the post image (old uploaded file is deleted) — owner or admin',
-        operationId: 'uploadPostImage',
+        summary: 'Upload or replace the post media — image or video (old uploaded file is deleted) — owner or admin',
+        operationId: 'uploadPostMedia',
         security: [{ bearerAuth: [] }],
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
-        requestBody: { required: true, content: { 'multipart/form-data': { schema: { type: 'object', required: ['image'], properties: { image: { type: 'string', format: 'binary', description: 'JPG/PNG/GIF/WebP, max 5 MB' } } } } } },
+        requestBody: { required: true, content: { 'multipart/form-data': { schema: { type: 'object', properties: { image: { type: 'string', format: 'binary', description: 'JPG/PNG/GIF/WebP, max 15 MB' }, video: { type: 'string', format: 'binary', description: 'MP4/MOV/WebM, max 200 MB (send image OR video, not both)' } } } } } },
         responses: {
-          '200': { description: 'Updated post', content: { 'application/json': { schema: { $ref: '#/components/schemas/PostResponse' } } } },
+          '200': { description: 'Updated post — mediaType reflects the new media', content: { 'application/json': { schema: { $ref: '#/components/schemas/PostResponse' } } } },
           '400': { description: 'No file' },
           '404': { description: 'Post not found (or not yours)' },
-          '413': { description: 'Image larger than 5 MB' },
-          '415': { description: 'Not a JPG/PNG/GIF/WebP image' },
+          '413': { description: 'Image larger than 15 MB / video larger than 200 MB' },
+          '415': { description: 'Not a valid image (JPG/PNG/GIF/WebP) or video (MP4/MOV/WebM)' },
         },
       },
       delete: {
         tags: ['posts'],
-        summary: 'Remove the post image — owner or admin',
+        summary: 'Remove the post image/video — owner or admin',
         operationId: 'deletePostImage',
         security: [{ bearerAuth: [] }],
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
         responses: {
           '200': { description: 'Updated post', content: { 'application/json': { schema: { $ref: '#/components/schemas/PostResponse' } } } },
           '404': { description: 'Post not found (or not yours)' },
+        },
+      },
+    },
+    '/posts/{id}/photo': {
+      post: {
+        tags: ['posts'],
+        summary: 'Upload or replace the post photo — images only (JPG/PNG/GIF/WebP ≤ 15 MB) — owner or admin',
+        operationId: 'uploadPostPhoto',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
+        requestBody: { required: true, content: { 'multipart/form-data': { schema: { type: 'object', required: ['photo'], properties: { photo: { type: 'string', format: 'binary', description: 'JPG/PNG/GIF/WebP, max 15 MB' } } } } } },
+        responses: {
+          '200': { description: 'Updated post — mediaType is image', content: { 'application/json': { schema: { $ref: '#/components/schemas/PostResponse' } } } },
+          '400': { description: 'No photo file' },
+          '404': { description: 'Post not found (or not yours)' },
+          '413': { description: 'Image larger than 15 MB' },
+          '415': { description: 'Not a valid image — videos go to POST /posts/{id}/video' },
+        },
+      },
+    },
+    '/posts/{id}/video': {
+      post: {
+        tags: ['posts'],
+        summary: 'Upload or replace the post video — videos only (MP4/MOV/WebM ≤ 200 MB) — owner or admin',
+        operationId: 'uploadPostVideo',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
+        requestBody: { required: true, content: { 'multipart/form-data': { schema: { type: 'object', required: ['video'], properties: { video: { type: 'string', format: 'binary', description: 'MP4/MOV/WebM, max 200 MB' } } } } } },
+        responses: {
+          '200': { description: 'Updated post — mediaType is video', content: { 'application/json': { schema: { $ref: '#/components/schemas/PostResponse' } } } },
+          '400': { description: 'No video file' },
+          '404': { description: 'Post not found (or not yours)' },
+          '413': { description: 'Video larger than 200 MB' },
+          '415': { description: 'Not a valid video — images go to POST /posts/{id}/photo' },
         },
       },
     },
@@ -1273,7 +1312,7 @@ export const openApiDocument = {
     '/guides/me/profile/cover': {
       post: {
         tags: ['guides'],
-        summary: 'Upload/replace cover photo — JPG/PNG/WebP, max 2 MB',
+        summary: 'Upload/replace cover photo — JPG/PNG/WebP, max 15 MB',
         operationId: 'uploadGuideCover',
         security: [{ bearerAuth: [] }],
         requestBody: {
@@ -1295,7 +1334,7 @@ export const openApiDocument = {
               'application/json': { schema: { $ref: '#/components/schemas/GuideCoverResponse' } },
             },
           },
-          '400': { description: 'Missing file or over 2 MB' },
+          '400': { description: 'Missing file or over 15 MB' },
           '401': { description: 'Missing or invalid token' },
           '403': { description: 'Not a guide' },
           '415': { description: 'Not a valid JPG/PNG/WebP image' },
@@ -1321,7 +1360,7 @@ export const openApiDocument = {
     '/guides/me/profile/photo': {
       post: {
         tags: ['guides'],
-        summary: 'Upload/replace profile photo — JPG/PNG/WebP, max 2 MB',
+        summary: 'Upload/replace profile photo — JPG/PNG/WebP, max 15 MB',
         operationId: 'uploadGuideProfileImage',
         security: [{ bearerAuth: [] }],
         requestBody: {
@@ -1343,7 +1382,7 @@ export const openApiDocument = {
               'application/json': { schema: { $ref: '#/components/schemas/GuideProfileImageResponse' } },
             },
           },
-          '400': { description: 'Missing file or over 2 MB' },
+          '400': { description: 'Missing file or over 15 MB' },
           '401': { description: 'Missing or invalid token' },
           '403': { description: 'Not a guide' },
           '415': { description: 'Not a valid JPG/PNG/WebP image' },
@@ -1592,7 +1631,7 @@ export const openApiDocument = {
       },
       post: {
         tags: ['chat'],
-        summary: 'Send a message (REST fallback — sockets use message:send)',
+        summary: 'Send a message — text, or media via attachmentId (sockets use message:send)',
         operationId: 'sendMessage',
         security: [{ bearerAuth: [] }],
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
@@ -1602,13 +1641,93 @@ export const openApiDocument = {
             'application/json': {
               schema: {
                 type: 'object',
-                required: ['text'],
-                properties: { text: { type: 'string', maxLength: 2000 }, clientMsgId: { type: 'string', maxLength: 64 } },
+                properties: {
+                  text: { type: 'string', maxLength: 2000, description: 'Message text (required) or caption for media' },
+                  attachmentId: { type: 'integer', minimum: 1, description: 'From POST /attachments — makes this an image/video/file message' },
+                  clientMsgId: { type: 'string', maxLength: 64 },
+                },
               },
             },
           },
         },
         responses: { '201': { description: '{ message }' }, '403': { description: 'CHAT_NOT_ALLOWED' } },
+      },
+    },
+    '/chat/conversations/{id}/messages/search': {
+      get: {
+        tags: ['chat'],
+        summary: 'Search messages in a conversation (substring, newest page first)',
+        operationId: 'searchMessages',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } },
+          { name: 'q', in: 'query', required: true, schema: { type: 'string', minLength: 2, maxLength: 200 } },
+          { name: 'before', in: 'query', schema: { type: 'integer', minimum: 1 } },
+          { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 50, default: 20 } },
+        ],
+        responses: { '200': { description: '{ messages, nextCursor }' }, '404': { description: 'Conversation not found' } },
+      },
+    },
+    '/chat/conversations/{id}/attachments': {
+      post: {
+        tags: ['chat'],
+        summary: 'Upload a chat file (multipart field "file") → attachmentId for the message send',
+        operationId: 'uploadChatAttachment',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
+        requestBody: {
+          required: true,
+          content: { 'multipart/form-data': { schema: { type: 'object', properties: { file: { type: 'string', format: 'binary' } } } } },
+        },
+        responses: { '201': { description: '{ attachment: { id, kind, url, fileName, mimeType, sizeBytes } } — images/videos/docs ≤ CHAT_MAX_FILE_SIZE_MB' }, '404': { description: 'Conversation not found' } },
+      },
+    },
+    '/chat/conversations/{id}/pins': {
+      get: {
+        tags: ['chat'],
+        summary: 'Pinned messages in a conversation (newest pin first)',
+        operationId: 'listPins',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
+        responses: { '200': { description: '{ pins: [{ message, pinnedBy, pinnedAt }] }' } },
+      },
+    },
+    '/chat/conversations/{id}/pin': {
+      put: {
+        tags: ['chat'],
+        summary: 'Pin a message — either participant may pin',
+        operationId: 'pinMessage',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: { type: 'object', required: ['messageId'], properties: { messageId: { type: 'integer', minimum: 1 } } } } },
+        },
+        responses: { '200': { description: 'Pinned; message:pinned pushed to both' }, '404': { description: 'Message not found' } },
+      },
+    },
+    '/chat/conversations/{id}/unpin': {
+      put: {
+        tags: ['chat'],
+        summary: 'Unpin a message',
+        operationId: 'unpinMessage',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: { type: 'object', required: ['messageId'], properties: { messageId: { type: 'integer', minimum: 1 } } } } },
+        },
+        responses: { '200': { description: 'Unpinned' }, '404': { description: 'Message not found' } },
+      },
+    },
+    '/chat/attachments/{id}': {
+      get: {
+        tags: ['chat'],
+        summary: 'Download an attachment — participants only, file streamed inline',
+        operationId: 'downloadChatAttachment',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
+        responses: { '200': { description: 'File bytes with Content-Type/Content-Disposition' }, '404': { description: 'Attachment not found' } },
       },
     },
     '/chat/conversations/{id}/read': {
@@ -1625,6 +1744,18 @@ export const openApiDocument = {
       },
     },
     '/chat/messages/{id}': {
+      patch: {
+        tags: ['chat'],
+        summary: 'Edit own text message (media/call/system kinds cannot be edited)',
+        operationId: 'editMessage',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: { type: 'object', required: ['text'], properties: { text: { type: 'string', maxLength: 2000 } } } } },
+        },
+        responses: { '200': { description: '{ message } with editedAt set; message:edited pushed to both' }, '403': { description: 'Not your message' }, '404': { description: 'Message not found' } },
+      },
       delete: {
         tags: ['chat'],
         summary: 'Delete a message for me only (soft delete)',
@@ -1632,6 +1763,38 @@ export const openApiDocument = {
         security: [{ bearerAuth: [] }],
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
         responses: { '200': { description: 'Deleted for me' }, '404': { description: 'Message not found' } },
+      },
+    },
+    '/chat/messages/{id}/all': {
+      delete: {
+        tags: ['chat'],
+        summary: 'Delete a message for everyone — sender only, leaves a tombstone',
+        operationId: 'deleteMessageForEveryone',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
+        responses: { '200': { description: 'Deleted for all; message:deleted {forAll:true} pushed to both' }, '403': { description: 'Not your message' }, '404': { description: 'Message not found' } },
+      },
+    },
+    '/chat/messages/{id}/reaction': {
+      put: {
+        tags: ['chat'],
+        summary: 'Set/change my emoji reaction (one per user per message)',
+        operationId: 'setReaction',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: { type: 'object', required: ['emoji'], properties: { emoji: { type: 'string', maxLength: 16 } } } } },
+        },
+        responses: { '200': { description: '{ messageId, userId, emoji }; message:reaction pushed to both' }, '404': { description: 'Message not found' } },
+      },
+      delete: {
+        tags: ['chat'],
+        summary: 'Remove my reaction',
+        operationId: 'removeReaction',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
+        responses: { '200': { description: 'Reaction removed' }, '404': { description: 'Message not found' } },
       },
     },
     '/chat/unread-count': {
@@ -2000,8 +2163,14 @@ export const openApiDocument = {
           },
           visitingCountries: {
             type: 'array',
+            maxItems: 1,
+            description: 'Currently visiting — a single ISO country code; [] clears the selection',
+            items: { type: 'string', minLength: 2, maxLength: 2 },
+          },
+          planningCountries: {
+            type: 'array',
             maxItems: 2,
-            description: 'Up to two ISO country codes; [] clears the selection',
+            description: 'Planning to visit — up to two ISO country codes; [] clears the selection',
             items: { type: 'string', minLength: 2, maxLength: 2 },
           },
           removeProfileImage: {
@@ -2011,6 +2180,10 @@ export const openApiDocument = {
           removeCoverImage: {
             type: 'boolean',
             description: 'Clears the cover/avatar image (user.img)',
+          },
+          removeBackgroundMusic: {
+            type: 'boolean',
+            description: 'Clears the profile background music (user.bg_music)',
           },
         },
       },
@@ -2126,7 +2299,8 @@ export const openApiDocument = {
           visibility: { type: 'string', enum: ['public', 'friends', 'private'] },
           title: { type: ['string', 'null'], description: 'null for status posts without a title' },
           description: { type: 'string' },
-          imageUrl: { type: ['string', 'null'] },
+          imageUrl: { type: ['string', 'null'], description: 'Media URL — image or video; see mediaType' },
+          mediaType: { type: 'string', enum: ['image', 'video'], description: 'What imageUrl points at (image for posts without media)' },
           readingTimeMin: { type: 'integer', description: 'Auto-calculated estimate (~200 words/min)' },
           publishedDate: { type: 'string', format: 'date' },
           createdAt: { type: 'string', format: 'date-time' },

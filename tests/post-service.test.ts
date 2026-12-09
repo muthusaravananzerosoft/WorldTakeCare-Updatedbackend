@@ -1,3 +1,6 @@
+import { access, mkdtemp, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { POST_EVENTS } from '../src/realtime/events.js';
 import { createPostService, readingTimeMinutes } from '../src/services/post.service.js';
@@ -442,7 +445,7 @@ describe('post service — images', () => {
       statusCode: 415,
     });
     await expect(
-      service.create(owner, input, fakeFile('png', 5 * 1024 * 1024 + 1)),
+      service.create(owner, input, fakeFile('png', 15 * 1024 * 1024 + 1)),
     ).rejects.toMatchObject({
       statusCode: 413,
     });
@@ -475,5 +478,148 @@ describe('post service — images', () => {
     await service.setImage(post.id, owner, fakeFile('png'));
     await service.delete(post.id, owner);
     expect(world.deletedKeys).toHaveLength(1);
+  });
+});
+
+describe('post service — video media', () => {
+  it('stores an uploaded mp4 on create and reports mediaType video', async () => {
+    const { world, service } = setup();
+    const post = await service.create(
+      owner,
+      { type: 'status', visibility: 'public', description: 'clip' },
+      fakeFile('mp4'),
+    );
+    expect(post.mediaType).toBe('video');
+    expect(post.imageUrl).toMatch(/^https:\/\/api\.test\/uploads\/post-videos\/\d+\/[\w-]+\.mp4$/);
+    expect(world.stored.size).toBe(1);
+    // Retrieval round-trips the same mediaType.
+    const fetched = await service.getById(post.id, owner);
+    expect(fetched.mediaType).toBe('video');
+  });
+
+  it('accepts mov and webm signatures', async () => {
+    const { service } = setup();
+    for (const kind of ['mov', 'webm'] as const) {
+      const post = await service.create(
+        owner,
+        { type: 'status', visibility: 'public', description: `via ${kind}` },
+        fakeFile(kind),
+      );
+      expect(post.mediaType).toBe('video');
+    }
+  });
+
+  it('rejects a file with video MIME but non-video content', async () => {
+    const { world, service } = setup();
+    await expect(
+      service.create(
+        owner,
+        { type: 'status', visibility: 'public', description: 'x' },
+        fakeFile('fakevideo'),
+      ),
+    ).rejects.toMatchObject({ statusCode: 415 });
+    expect(world.posts.size).toBe(0);
+  });
+
+  it('rejects a video over 200 MB but still allows smaller videos', async () => {
+    const { world, service } = setup();
+    const input = { type: 'status' as const, visibility: 'public' as const, description: 'x' };
+    // size field over the cap → 413 without allocating a real 200 MB buffer
+    const oversized = fakeFile('mp4');
+    oversized.size = 200 * 1024 * 1024 + 1;
+    await expect(service.create(owner, input, oversized)).rejects.toMatchObject({
+      statusCode: 413,
+    });
+    const ok = await service.create(owner, input, fakeFile('mp4', 60 * 1024 * 1024));
+    expect(ok.mediaType).toBe('video');
+    expect(world.posts.size).toBe(1);
+  });
+
+  it('stores a disk-buffered video via file.path — no memory buffer needed', async () => {
+    const { world, service } = setup();
+    const dir = await mkdtemp(join(tmpdir(), 'wt-up-'));
+    const file = fakeFile('mp4');
+    const tmpPath = join(dir, 'upload');
+    await writeFile(tmpPath, file.buffer);
+    const diskFile = { ...file, buffer: Buffer.alloc(0), path: tmpPath, size: file.buffer.length };
+
+    const post = await service.create(
+      owner,
+      { type: 'status', visibility: 'public', description: 'disk clip' },
+      diskFile,
+    );
+    expect(post.mediaType).toBe('video');
+    expect(post.imageUrl).toContain('/post-videos/');
+    // temp file consumed/cleaned up
+    await expect(access(tmpPath)).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(world.stored.size).toBe(1);
+  });
+
+  it('cleans the temp file when a disk-buffered upload fails validation', async () => {
+    const { world, service } = setup();
+    const dir = await mkdtemp(join(tmpdir(), 'wt-up-'));
+    const file = fakeFile('fakevideo');
+    const tmpPath = join(dir, 'upload');
+    await writeFile(tmpPath, file.buffer);
+    const diskFile = { ...file, buffer: Buffer.alloc(0), path: tmpPath, size: file.buffer.length };
+
+    await expect(
+      service.create(
+        owner,
+        { type: 'status', visibility: 'public', description: 'x' },
+        diskFile,
+      ),
+    ).rejects.toMatchObject({ statusCode: 415 });
+    await expect(access(tmpPath)).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(world.posts.size).toBe(0);
+  });
+
+  it('setImage swaps image ↔ video and keeps mediaType correct', async () => {
+    const { world, service, story } = setup();
+    const post = await story();
+    const withImage = await service.setImage(post.id, owner, fakeFile('png'));
+    expect(withImage.mediaType).toBe('image');
+    const withVideo = await service.setImage(post.id, owner, fakeFile('mp4'));
+    expect(withVideo.mediaType).toBe('video');
+    expect(withVideo.imageUrl).toContain('/post-videos/');
+    expect(world.deletedKeys).toHaveLength(1); // old image removed
+  });
+
+  it('image posts keep mediaType image — existing behaviour unchanged', async () => {
+    const { service } = setup();
+    const post = await service.create(
+      owner,
+      { type: 'status', visibility: 'public', description: 'img' },
+      fakeFile('jpg'),
+    );
+    expect(post.mediaType).toBe('image');
+    expect(post.imageUrl).toContain('/post-images/');
+  });
+
+  it('setImage(expectedType) enforces the dedicated photo/video endpoints', async () => {
+    const { service, story } = setup();
+    const post = await story();
+
+    // photo endpoint accepts images, stores to post-images/
+    const photo = await service.setImage(post.id, owner, fakeFile('png'), 'image');
+    expect(photo.mediaType).toBe('image');
+    expect(photo.imageUrl).toContain('/post-images/');
+
+    // video endpoint accepts videos, stores to post-videos/
+    const video = await service.setImage(post.id, owner, fakeFile('mp4'), 'video');
+    expect(video.mediaType).toBe('video');
+    expect(video.imageUrl).toContain('/post-videos/');
+
+    // wrong type for the endpoint → 415 both ways
+    await expect(
+      service.setImage(post.id, owner, fakeFile('mp4'), 'image'),
+    ).rejects.toMatchObject({ statusCode: 415 });
+    await expect(
+      service.setImage(post.id, owner, fakeFile('png'), 'video'),
+    ).rejects.toMatchObject({ statusCode: 415 });
+
+    // omitted expectedType keeps the generic either-type behaviour
+    const generic = await service.setImage(post.id, owner, fakeFile('jpg'));
+    expect(generic.mediaType).toBe('image');
   });
 });

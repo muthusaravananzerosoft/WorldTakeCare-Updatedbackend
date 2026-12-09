@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   MARITAL_STATUS_OPTIONS,
   MAX_NATIONALITIES,
+  MAX_PLANNING_COUNTRIES,
   MAX_TRAIT_CSV_LENGTH,
   MAX_TRAIT_LENGTH,
   MAX_TRAITS,
@@ -117,10 +118,15 @@ export const updateProfileSchema = z.object({
   visitedCountries: z.array(visitedCountrySchema).optional(),
   visitingCountries: z
     .array(countryCodeSchema)
-    .max(MAX_VISITING_COUNTRIES, 'Select at most two countries')
+    .max(MAX_VISITING_COUNTRIES, 'Select at most one country')
+    .optional(),
+  planningCountries: z
+    .array(countryCodeSchema)
+    .max(MAX_PLANNING_COUNTRIES, 'Select at most two countries')
     .optional(),
   removeProfileImage: z.boolean().optional(),
   removeCoverImage: z.boolean().optional(),
+  removeBackgroundMusic: z.boolean().optional(),
 });
 
 /** GET /users/newest — public homepage list; legacy shows 15. */

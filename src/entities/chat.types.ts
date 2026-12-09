@@ -1,10 +1,30 @@
 /** Realtime chat domain types (1:1 conversations between connected members). */
 
-export const MESSAGE_KINDS = ['text', 'call', 'system'] as const;
+export const MESSAGE_KINDS = ['text', 'call', 'system', 'image', 'video', 'file'] as const;
 export type MessageKind = (typeof MESSAGE_KINDS)[number];
+
+export const MEDIA_MESSAGE_KINDS = ['image', 'video', 'file'] as const;
+export type MediaMessageKind = (typeof MEDIA_MESSAGE_KINDS)[number];
 
 /** Delivery state of a message from the sender's point of view. */
 export type MessageStatus = 'sent' | 'delivered' | 'read';
+
+/** Public attachment info embedded in a media message's `meta.attachment`. */
+export interface MessageAttachment {
+  id: number;
+  kind: MediaMessageKind;
+  /** Authenticated download URL — only conversation participants can fetch it. */
+  url: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+}
+
+/** One user's emoji on a message (aggregated per user — each user holds one). */
+export interface MessageReaction {
+  userId: number;
+  emoji: string;
+}
 
 /** Public user info embedded in chat/call payloads — never expose more. */
 export interface ChatParty {
@@ -19,11 +39,17 @@ export interface ChatMessage {
   senderId: number;
   kind: MessageKind;
   body: string;
-  /** Extra data for `call` messages (callId, type, status, durationSec). */
+  /** Extra data: `call` details for call bubbles, `attachment` for media. */
   meta: Record<string, unknown> | null;
   /** Sender's temporary id echoed back so clients can swap optimistic bubbles. */
   clientMsgId: string | null;
   createdAt: string;
+  /** Set when the sender edited the text. */
+  editedAt: string | null;
+  /** Delete-for-everyone tombstone — body/meta are masked on read. */
+  deletedForAll: boolean;
+  /** Emoji reactions, one per reacting user. Empty when none. */
+  reactions: MessageReaction[];
   /** Only meaningful for the viewer's own messages. */
   status?: MessageStatus;
 }
@@ -67,8 +93,25 @@ export interface MessagePage {
 export interface SendMessageInput {
   conversationId?: number | undefined;
   toUserId?: number | undefined;
-  text: string;
+  /** Caption for media messages; required text for `text` kind. */
+  text?: string | undefined;
+  /** attachmentId (from POST /attachments) turns this into a media message. */
+  attachmentId?: number | undefined;
   clientMsgId?: string | undefined;
+}
+
+/** A row of chat_attachments. */
+export interface ChatAttachmentRecord {
+  id: number;
+  conversationId: number;
+  uploaderId: number;
+  messageId: number | null;
+  kind: MediaMessageKind;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  storageKey: string;
+  createdAt: string;
 }
 
 export interface SendMessageResult {

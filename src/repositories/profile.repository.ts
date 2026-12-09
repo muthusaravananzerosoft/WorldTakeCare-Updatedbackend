@@ -8,8 +8,9 @@ import type {
 
 /**
  * Persistence for the member profile across the legacy `user` columns,
- * `user_country_visited` and `user_visiting_country`. One save is a single
- * transaction — the three stores stay consistent.
+ * `user_country_visited`, `user_visiting_country` (currently visiting —
+ * fcon1 only) and `user_planning_countries`. One save is a single
+ * transaction — the four stores stay consistent.
  */
 
 export interface ProfileUserRow {
@@ -18,6 +19,8 @@ export interface ProfileUserRow {
   profile_img: string | null;
   /** Cover/avatar image shown on the profile page (users/{id}/avata/ in legacy). */
   img: string | null;
+  /** Background music URL (users/{id}/ mp3 in legacy). */
+  bg_music: string | null;
   sex: number;
   dob: number | null;
   marital_status: number;
@@ -75,6 +78,12 @@ export interface VisitingRow {
   c2_name: string | null;
 }
 
+export interface PlanningRow {
+  fcon_id: number;
+  con_code: string | null;
+  con_name: string;
+}
+
 /** PROFILE_SELECT row plus public-detail fields (username, online flag). */
 export interface PublicMemberRow extends ProfileUserRow {
   use_id: number;
@@ -107,8 +116,10 @@ export interface MemberDiscoveryPage {
 export interface ProfileWrite {
   columns: Record<string, string | number | null>;
   visited?: { countryId: number; stateIds: number[] }[] | undefined;
-  /** 0–2 country ids; empty array deletes the row. */
+  /** 0–1 country ids; empty array deletes the row. */
   visiting?: number[] | undefined;
+  /** 0–2 country ids; empty array deletes the rows. */
+  planning?: number[] | undefined;
 }
 
 export interface ProfileRepository {
@@ -116,7 +127,8 @@ export interface ProfileRepository {
   findCountriesByIds(ids: number[]): Promise<CountryRef[]>;
   findVisited(userId: number): Promise<VisitedRow[]>;
   findVisiting(userId: number): Promise<VisitingRow | null>;
-  /** user UPDATE + visited replace + visiting upsert in one transaction. */
+  findPlanning(userId: number): Promise<PlanningRow[]>;
+  /** user UPDATE + visited replace + visiting upsert + planning replace in one transaction. */
   saveProfile(userId: number, write: ProfileWrite): Promise<void>;
   /** Newest active members for the public homepage list (members only). */
   findNewestMembers(limit: number): Promise<NewestMemberRow[]>;
@@ -133,7 +145,7 @@ export interface ProfileRepository {
   ): Promise<MemberDiscoveryPage>;
 }
 
-const PROFILE_SELECT = `SELECT u.fname, u.lname, u.profile_img, u.img, u.sex, u.dob, u.marital_status, u.languages, u.\`other\`,
+const PROFILE_SELECT = `SELECT u.fname, u.lname, u.profile_img, u.img, u.bg_music, u.sex, u.dob, u.marital_status, u.languages, u.\`other\`,
        u.looking_to_meet, u.write_something, u.about,
        u.fdob_con_id, u.frac_id, u.reli_id, u.other_religion, u.fhei_id, u.fedu_id,
        u.fdob_nationality_id,
@@ -364,6 +376,17 @@ export const profileRepository: ProfileRepository = {
     return rows[0] ?? null;
   },
 
+  async findPlanning(userId) {
+    return databaseClient.query<PlanningRow>(
+      `SELECT p.fcon_id, c.code AS con_code, c.name AS con_name
+         FROM user_planning_countries p
+         JOIN countries c ON c.con_id = p.fcon_id
+        WHERE p.fuse_id = ?
+        ORDER BY p.position ASC, p.pc_id ASC`,
+      [userId],
+    );
+  },
+
   async findNewestMembers(limit) {
     // role column wins; legacy rows may have role NULL → fall back to the
     // roles tinyint (1 = admin), mirroring mapRole() in user.repository.
@@ -484,6 +507,16 @@ export const profileRepository: ProfileRepository = {
               [fcon1, fcon2, userId],
             );
           }
+        }
+      }
+
+      if (write.planning !== undefined) {
+        await conn.execute('DELETE FROM user_planning_countries WHERE fuse_id = ?', [userId]);
+        for (const [position, countryId] of write.planning.entries()) {
+          await conn.execute(
+            'INSERT INTO user_planning_countries (fuse_id, fcon_id, position) VALUES (?, ?, ?)',
+            [userId, countryId, position],
+          );
         }
       }
     });

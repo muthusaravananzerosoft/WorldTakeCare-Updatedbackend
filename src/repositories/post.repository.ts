@@ -38,7 +38,8 @@ export interface PostRepository {
     request: PageRequest,
   ): Promise<Page<PostRecord>>;
   update(id: number, fields: UpdatePostInput & { readingTimeMin?: number }): Promise<void>;
-  setImage(id: number, imageUrl: string | null): Promise<void>;
+  /** Sets the media URL (null clears it) and whether it is an image or video. */
+  setImage(id: number, imageUrl: string | null, mediaType?: 'image' | 'video'): Promise<void>;
   delete(id: number): Promise<boolean>;
   findAuthor(userId: number): Promise<PostAuthor | null>;
   /** True when a like row was inserted (false = already liked). */
@@ -133,7 +134,7 @@ function commentBlock(viewer: PostViewer): { sql: string; params: unknown[] } {
   return { sql: blockSql('c.user_id'), params: [viewer.id, viewer.id] };
 }
 
-const POST_SELECT = `SELECT p.post_id, p.user_id, p.type, p.visibility, p.title, p.description, p.image_url,
+const POST_SELECT = `SELECT p.post_id, p.user_id, p.type, p.visibility, p.title, p.description, p.image_url, p.media_type,
     DATE_FORMAT(p.published_date, '%Y-%m-%d') AS published_date,
     p.reading_time_min, p.created_at, p.updated_at, ${AUTHOR_COLUMNS},
     (SELECT COUNT(*) FROM post_comments c WHERE c.post_id = p.post_id AND c.deleted_at IS NULL) AS comment_count,
@@ -164,6 +165,7 @@ interface PostRow extends AuthorRow {
   title: string | null;
   description: string;
   image_url: string | null;
+  media_type: 'image' | 'video' | null;
   published_date: string;
   reading_time_min: number;
   created_at: Date | string;
@@ -213,6 +215,7 @@ function mapPost(row: PostRow): PostRecord {
     title: row.title,
     description: row.description,
     imageUrl: row.image_url,
+    mediaType: row.media_type ?? 'image',
     publishedDate: row.published_date,
     readingTimeMin: Number(row.reading_time_min),
     createdAt: iso(row.created_at),
@@ -279,8 +282,9 @@ export const postRepository: PostRepository = {
       type: PostCore['type'];
       visibility: PostCore['visibility'];
       image_url: string | null;
+      media_type: 'image' | 'video' | null;
     }>(
-      'SELECT post_id, user_id, type, visibility, image_url FROM posts WHERE post_id = ? LIMIT 1',
+      'SELECT post_id, user_id, type, visibility, image_url, media_type FROM posts WHERE post_id = ? LIMIT 1',
       [id],
     );
     const r = rows[0];
@@ -291,6 +295,7 @@ export const postRepository: PostRepository = {
           type: r.type,
           visibility: r.visibility,
           imageUrl: r.image_url,
+          mediaType: r.media_type ?? 'image',
         }
       : null;
   },
@@ -357,9 +362,10 @@ export const postRepository: PostRepository = {
     ]);
   },
 
-  async setImage(id, imageUrl) {
-    await databaseClient.execute('UPDATE posts SET image_url = ? WHERE post_id = ?', [
+  async setImage(id, imageUrl, mediaType = 'image') {
+    await databaseClient.execute('UPDATE posts SET image_url = ?, media_type = ? WHERE post_id = ?', [
       imageUrl,
+      mediaType,
       id,
     ]);
   },

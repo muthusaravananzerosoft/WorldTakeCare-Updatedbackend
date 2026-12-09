@@ -143,10 +143,10 @@ describe('guideProfileService.uploadCover', () => {
     await expect(svc.uploadCover(25, undefined)).rejects.toMatchObject({ statusCode: 400 });
   });
 
-  it('rejects a file over 2 MB', async () => {
+  it('rejects a file over 15 MB', async () => {
     const svc = createGuideProfileService(makeDeps());
     await expect(
-      svc.uploadCover(25, file('image/png', png, 3 * 1024 * 1024)),
+      svc.uploadCover(25, file('image/png', png, 16 * 1024 * 1024)),
     ).rejects.toMatchObject({ statusCode: 400 });
   });
 

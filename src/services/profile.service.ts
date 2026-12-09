@@ -26,6 +26,7 @@ import type {
   UpdateProfileInput,
   VisitedCountry,
 } from '../entities/profile.types.js';
+import { validateAudioUpload } from '../integrations/storage/audio-validation.js';
 import { validateImageUpload } from '../integrations/storage/image-validation.js';
 import { keyFromStoredUrl } from '../integrations/storage/local-disk-storage.js';
 import { localDiskStorage } from '../integrations/storage/local-disk-storage.js';
@@ -51,10 +52,11 @@ export interface ProfileServiceDeps {
   friends?: { cardStatuses(viewerId: number | undefined, ids: number[]): Promise<Map<number, CardFriendStatus>> };
 }
 
-/** Optional image files carried by a multipart PUT /users/me/profile. */
-export interface ProfileImageFiles {
+/** Optional media files carried by a multipart PUT /users/me/profile. */
+export interface ProfileMediaFiles {
   profileImage?: Express.Multer.File | undefined;
   coverImage?: Express.Multer.File | undefined;
+  backgroundMusic?: Express.Multer.File | undefined;
 }
 
 // ---- row → API mapping ------------------------------------------------------
@@ -189,36 +191,36 @@ export function createProfileService(deps: ProfileServiceDeps) {
       .map((s) => Number(s.trim()))
       .filter((n) => Number.isInteger(n) && n > 0);
 
-    const [nationalities, visitedRows, visitingRow] = await Promise.all([
+    const [nationalities, visitedRows, visitingRow, planningRows] = await Promise.all([
       profiles.findCountriesByIds(nationalityIds),
       profiles.findVisited(userId),
       profiles.findVisiting(userId),
+      profiles.findPlanning(userId),
     ]);
 
     const { lookingToMeet, lookingToMeetOther } = mapLookingToMeet(row.looking_to_meet);
 
     const visitedCountries = groupVisited(visitedRows);
+    // Currently visiting is a single country — only fcon1 is exposed;
+    // a legacy fcon2 value no longer surfaces in the API.
     const visitingCountries: CountryRef[] = [];
-    if (visitingRow) {
-      if (visitingRow.fcon1_id && visitingRow.c1_name) {
-        visitingCountries.push({
-          id: visitingRow.fcon1_id,
-          code: visitingRow.c1_code,
-          name: visitingRow.c1_name,
-        });
-      }
-      if (visitingRow.fcon2_id && visitingRow.c2_name) {
-        visitingCountries.push({
-          id: visitingRow.fcon2_id,
-          code: visitingRow.c2_code,
-          name: visitingRow.c2_name,
-        });
-      }
+    if (visitingRow && visitingRow.fcon1_id && visitingRow.c1_name) {
+      visitingCountries.push({
+        id: visitingRow.fcon1_id,
+        code: visitingRow.c1_code,
+        name: visitingRow.c1_name,
+      });
     }
+    const planningCountries: CountryRef[] = planningRows.map((r) => ({
+      id: Number(r.fcon_id),
+      code: r.con_code,
+      name: r.con_name,
+    }));
 
     return {
       profileImage: row.profile_img || null,
       coverImage: row.img || null,
+      backgroundMusic: row.bg_music || null,
       personal: {
         firstName: row.fname,
         lastName: row.lname,
@@ -269,6 +271,7 @@ export function createProfileService(deps: ProfileServiceDeps) {
       },
       visitedCountries,
       visitingCountries,
+      planningCountries,
     };
   }
 
@@ -301,6 +304,7 @@ export function createProfileService(deps: ProfileServiceDeps) {
     if (input.location?.secondary?.countryCode) codes.add(input.location.secondary.countryCode);
     input.visitedCountries?.forEach((v) => codes.add(v.countryCode));
     input.visitingCountries?.forEach((c) => codes.add(c));
+    input.planningCountries?.forEach((c) => codes.add(c));
     return [...codes];
   }
 
@@ -425,6 +429,25 @@ export function createProfileService(deps: ProfileServiceDeps) {
     return { value: stored.url, storedKey: stored.key, oldKey };
   }
 
+  /**
+   * Stores or clears the background-music MP3 inside the profile save — same
+   * store-then-delete-stale flow as the image columns, on `user.bg_music`.
+   */
+  async function musicColumn(
+    userId: number,
+    file: Express.Multer.File | undefined,
+    remove: boolean | undefined,
+    current: string | null,
+  ): Promise<{ value: string | null; storedKey: string | null; oldKey: string | null } | undefined> {
+    if (!file && !remove) return undefined;
+    const oldKey = keyFromStoredUrl(current);
+    if (!file) return { value: null, storedKey: null, oldKey };
+    const { file: audio, ...type } = validateAudioUpload(file);
+    const key = `member-music/${userId}/${randomUUID()}.${type.ext}`;
+    const stored = await storage.put(key, audio.buffer, type.mime);
+    return { value: stored.url, storedKey: stored.key, oldKey };
+  }
+
   return {
     async getProfile(userId: number) {
       return { profile: await assembleProfile(userId) };
@@ -433,7 +456,7 @@ export function createProfileService(deps: ProfileServiceDeps) {
     async updateProfile(
       userId: number,
       input: UpdateProfileInput,
-      files: ProfileImageFiles = {},
+      files: ProfileMediaFiles = {},
     ) {
       const existing = await profiles.findProfileRow(userId);
       if (!existing) throw AppError.notFound('User not found');
@@ -520,6 +543,11 @@ export function createProfileService(deps: ProfileServiceDeps) {
         visiting = [...new Set(input.visitingCountries.map((c) => countries.get(c)!.id))];
       }
 
+      let planning: number[] | undefined;
+      if (input.planningCountries !== undefined) {
+        planning = [...new Set(input.planningCountries.map((c) => countries.get(c)!.id))];
+      }
+
       // Profile photo + cover image — multipart files win over remove flags.
       // New files are stored before the save; old files are deleted after it.
       const photo = await imageColumn(
@@ -539,15 +567,24 @@ export function createProfileService(deps: ProfileServiceDeps) {
       );
       if (cover) columns.img = cover.value;
 
-      const storedKeys = [photo?.storedKey, cover?.storedKey].filter(
+      // Background music MP3 — same rules: file wins over the remove flag.
+      const music = await musicColumn(
+        userId,
+        files.backgroundMusic,
+        input.removeBackgroundMusic,
+        existing.bg_music,
+      );
+      if (music) columns.bg_music = music.value;
+
+      const storedKeys = [photo?.storedKey, cover?.storedKey, music?.storedKey].filter(
         (k): k is string => k !== null && k !== undefined,
       );
-      const staleKeys = [photo?.oldKey, cover?.oldKey].filter(
+      const staleKeys = [photo?.oldKey, cover?.oldKey, music?.oldKey].filter(
         (k): k is string => k !== null && k !== undefined,
       );
 
       try {
-        await profiles.saveProfile(userId, { columns, visited, visiting });
+        await profiles.saveProfile(userId, { columns, visited, visiting, planning });
       } catch (err) {
         // Save failed — don't orphan the freshly stored files.
         for (const key of storedKeys) await storage.delete(key).catch(() => undefined);
@@ -585,6 +622,7 @@ export function createProfileService(deps: ProfileServiceDeps) {
           online: Boolean(row.online),
           profileImage: profile.profileImage,
           coverImage: profile.coverImage,
+          backgroundMusic: profile.backgroundMusic,
           ...publicPersonal,
           location: {
             primary: publicLocation(profile.location.primary),
@@ -592,6 +630,7 @@ export function createProfileService(deps: ProfileServiceDeps) {
           },
           visitedCountries: profile.visitedCountries,
           visitingCountries: profile.visitingCountries,
+          planningCountries: profile.planningCountries,
           isFavorite: viewerId ? await favorites.exists(viewerId, userId) : false,
           friendStatus: (await friendStatuses(viewerId, [userId])).get(userId) ?? 'none',
         },
