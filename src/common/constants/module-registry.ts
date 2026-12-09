@@ -295,10 +295,10 @@ export const MODULES = [
     basePath: '/contact',
     status: 'implemented',
     summary:
-      'Public contact form — POST /contact forwards name/email/subject/message to the admin inbox ' +
-      '(replyTo = visitor email). Honeypot + 5/15min rate limit for spam.',
+      'Public contact form — POST /contact stores the message (contact_messages, admin inbox) ' +
+      'and emails it to CONTACT_TO (replyTo = visitor email). Honeypot + 5/15min rate limit for spam.',
     legacyFiles: ['contact-by-message.php', 'about-us.php', 'wt/contact.php'],
-    legacyTables: ['contact'],
+    legacyTables: ['contact', 'contact_messages'],
   },
   {
     name: 'connections',
@@ -363,16 +363,16 @@ export const MODULES = [
   {
     name: 'admin',
     basePath: '/admin',
-    status: 'planned',
+    status: 'implemented',
     summary:
-      'Administration (legacy /wt/): member suspend/delete/restore/purge, pending-member activation, CMS, blog, lookups, geo data, bulk email, contact inbox.',
+      'Back-office API (legacy /wt/): dashboard stats, member list/detail with suspend/delete/restore/activate/role-change, contact message inbox, post report queue resolution, and admin post/comment removal. Audit log on every member action. CMS/blog/lookups remain legacy.',
     legacyFiles: [
       'wt/*.php',
       'wt/common/more_action.php',
       'wt/common/save.php',
       'wt/include/*.php',
     ],
-    legacyTables: ['all'],
+    legacyTables: ['user', 'contact_messages', 'admin_audit_log', 'post_reports'],
   },
 ] as const satisfies readonly ModuleDefinition[];
 

@@ -131,7 +131,14 @@ export function createAuthService({
         'Please activate your account using the link sent to your email',
       );
     }
-    if (user.status === 'suspended' || user.status === 'deleted') {
+    if (user.status === 'suspended') {
+      throw new AppError(
+        HTTP_STATUS.FORBIDDEN,
+        ERROR_CODES.ACCOUNT_SUSPENDED,
+        'Your account has been suspended by admin',
+      );
+    }
+    if (user.status === 'deleted') {
       throw new AppError(
         HTTP_STATUS.FORBIDDEN,
         ERROR_CODES.ACCOUNT_SUSPENDED,

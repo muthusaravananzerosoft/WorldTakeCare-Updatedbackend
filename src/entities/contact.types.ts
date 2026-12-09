@@ -1,6 +1,7 @@
 /**
  * Public contact form — POST /contact. Sent by anonymous visitors; the
- * message is forwarded to the admin inbox, not stored in the database.
+ * message is stored in `contact_messages` (admin inbox) and forwarded to
+ * the admin email.
  */
 
 export interface ContactInput {

@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { adminRouter } from './admin.routes.js';
 import { authRouter } from './auth.routes.js';
 import { callRouter } from './call.routes.js';
 import { chatRouter } from './chat.routes.js';
@@ -24,6 +25,7 @@ import { userRouter } from './user.routes.js';
 export const apiRouter = Router();
 
 apiRouter.use('/auth', authRouter);
+apiRouter.use('/admin', adminRouter);
 apiRouter.use('/health', healthRouter);
 apiRouter.use('/posts', postRouter);
 apiRouter.use('/connections', connectionRouter);

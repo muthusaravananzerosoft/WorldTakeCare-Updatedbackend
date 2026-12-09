@@ -2028,6 +2028,264 @@ export const openApiDocument = {
         responses: { '200': { description: '{ statuses: [{ userId, online, lastSeenAt }] }' } },
       },
     },
+
+    // ---- admin (back-office; every route requires role "admin") ----
+    '/admin/stats': {
+      get: {
+        tags: ['admin'],
+        summary:
+          'Dashboard counters — members by status, new in 30 days, online now, posts + open reports, contact inbox.',
+        operationId: 'adminStats',
+        security: [{ bearerAuth: [] }],
+        responses: {
+          '200': {
+            description:
+              '{ members: { total, active, suspended, deleted, pending, newLast30Days, onlineNow }, posts: { total, reported }, contactMessages: { unread, total } }',
+          },
+          '403': { description: 'Not an admin' },
+        },
+      },
+    },
+    '/admin/members': {
+      get: {
+        tags: ['admin'],
+        summary:
+          'Member search/list for the admin panel. Filters: ?q (name/email), ?status=active|suspended|deleted|pending, ?role=member|guide|admin. Paginated.',
+        operationId: 'adminListMembers',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'q', in: 'query', schema: { type: 'string', maxLength: 100 } },
+          { name: 'status', in: 'query', schema: { type: 'string', enum: ['active', 'suspended', 'deleted', 'pending'] } },
+          { name: 'role', in: 'query', schema: { type: 'string', enum: ['member', 'guide', 'admin'] } },
+          { name: 'page', in: 'query', schema: { type: 'integer', default: 1 } },
+          { name: 'limit', in: 'query', schema: { type: 'integer', default: 20, maximum: 50 } },
+        ],
+        responses: {
+          '200': {
+            description:
+              '{ members: [{ id, firstName, lastName, email, sex, age, role, country, profileImage, online, status, registeredAt, lastLoginAt }], page, limit, total, totalPages }',
+          },
+          '403': { description: 'Not an admin' },
+        },
+      },
+    },
+    '/admin/members/{id}': {
+      get: {
+        tags: ['admin'],
+        summary:
+          'Full member detail: list fields + registeredIp, activatedAt, post/comment counts and the admin action audit log.',
+        operationId: 'adminGetMember',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        responses: {
+          '200': { description: 'AdminMemberDetail' },
+          '404': { description: 'Member not found' },
+        },
+      },
+    },
+    '/admin/members/{id}/suspend': {
+      post: {
+        tags: ['admin'],
+        summary:
+          'Suspend a member — login then returns "Your account has been suspended by admin"; all refresh tokens revoked; existing access tokens rejected on next request.',
+        operationId: 'adminSuspendMember',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        responses: {
+          '200': { description: '{ member: AdminMemberDetail, changed: true|false }' },
+          '400': { description: 'Cannot suspend your own account' },
+          '404': { description: 'Member not found' },
+          '409': { description: 'Last admin cannot be suspended' },
+        },
+      },
+    },
+    '/admin/members/{id}/unsuspend': {
+      post: {
+        tags: ['admin'],
+        summary: 'Lift a suspension.',
+        operationId: 'adminUnsuspendMember',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        responses: { '200': { description: '{ member, changed }' }, '404': { description: 'Not found' } },
+      },
+    },
+    '/admin/members/{id}/delete': {
+      post: {
+        tags: ['admin'],
+        summary:
+          'Soft delete (legacy isdel parity) — hidden everywhere, login blocked, refresh tokens revoked. Data is kept; use restore to undo.',
+        operationId: 'adminDeleteMember',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        responses: {
+          '200': { description: '{ member, changed }' },
+          '400': { description: 'Cannot delete your own account' },
+          '404': { description: 'Not found' },
+          '409': { description: 'Last admin cannot be deleted' },
+        },
+      },
+    },
+    '/admin/members/{id}/restore': {
+      post: {
+        tags: ['admin'],
+        summary: 'Undo a soft delete.',
+        operationId: 'adminRestoreMember',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        responses: { '200': { description: '{ member, changed }' }, '404': { description: 'Not found' } },
+      },
+    },
+    '/admin/members/{id}/activate': {
+      post: {
+        tags: ['admin'],
+        summary: 'Manually activate a pending (unverified-email) account — legacy pending-member parity.',
+        operationId: 'adminActivateMember',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        responses: { '200': { description: '{ member, changed }' }, '404': { description: 'Not found' } },
+      },
+    },
+    '/admin/members/{id}/role': {
+      put: {
+        tags: ['admin'],
+        summary:
+          'Change a member role (member|guide|admin). This is how admins are created — never edit the DB by hand. Demoting/removing the last admin is refused; every change is written to admin_audit_log.',
+        operationId: 'adminSetMemberRole',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['role'],
+                properties: { role: { type: 'string', enum: ['member', 'guide', 'admin'] } },
+              },
+            },
+          },
+        },
+        responses: {
+          '200': { description: '{ member, changed }' },
+          '400': { description: 'Cannot change your own role' },
+          '404': { description: 'Not found' },
+          '409': { description: 'Last admin cannot be demoted' },
+        },
+      },
+    },
+    '/admin/contact-messages': {
+      get: {
+        tags: ['admin'],
+        summary: 'Contact form inbox — ?unread=1 filters to unread only. Paginated.',
+        operationId: 'adminListContactMessages',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'unread', in: 'query', schema: { type: 'boolean' } },
+          { name: 'page', in: 'query', schema: { type: 'integer', default: 1 } },
+          { name: 'limit', in: 'query', schema: { type: 'integer', default: 20, maximum: 50 } },
+        ],
+        responses: {
+          '200': {
+            description:
+              '{ messages: [{ id, name, email, subject, message, createdAt, readAt }], page, limit, total, totalPages }',
+          },
+        },
+      },
+    },
+    '/admin/contact-messages/{id}/read': {
+      post: {
+        tags: ['admin'],
+        summary: 'Mark a contact message read.',
+        operationId: 'adminContactRead',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        responses: { '200': { description: '{ id, read: true }' }, '404': { description: 'Not found' } },
+      },
+    },
+    '/admin/contact-messages/{id}/unread': {
+      post: {
+        tags: ['admin'],
+        summary: 'Mark a contact message unread.',
+        operationId: 'adminContactUnread',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        responses: { '200': { description: '{ id, read: false }' }, '404': { description: 'Not found' } },
+      },
+    },
+    '/admin/contact-messages/{id}': {
+      delete: {
+        tags: ['admin'],
+        summary: 'Delete a contact message.',
+        operationId: 'adminContactDelete',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        responses: { '200': { description: '{ deleted: true }' }, '404': { description: 'Not found' } },
+      },
+    },
+    '/admin/reports': {
+      get: {
+        tags: ['admin'],
+        summary:
+          'Post report queue — ?status=open|reviewed|dismissed|actioned, ?type=post (comment reports do not exist yet; type=comment returns an empty page). Paginated.',
+        operationId: 'adminListReports',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'type', in: 'query', schema: { type: 'string', enum: ['post', 'comment'] } },
+          { name: 'status', in: 'query', schema: { type: 'string', enum: ['open', 'reviewed', 'dismissed', 'actioned'] } },
+          { name: 'page', in: 'query', schema: { type: 'integer', default: 1 } },
+          { name: 'limit', in: 'query', schema: { type: 'integer', default: 20, maximum: 50 } },
+        ],
+        responses: {
+          '200': {
+            description:
+              '{ reports: [{ id, postId, reason, note, status, reporter: { id, firstName, lastName }, post: { id, userId, title, excerpt }, createdAt }], page, limit, total, totalPages }',
+          },
+        },
+      },
+    },
+    '/admin/reports/{id}/resolve': {
+      post: {
+        tags: ['admin'],
+        summary:
+          'Resolve a report — "dismiss" closes it untouched; "remove_content" deletes the reported post then closes it as actioned.',
+        operationId: 'adminResolveReport',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['action'],
+                properties: { action: { type: 'string', enum: ['dismiss', 'remove_content'] } },
+              },
+            },
+          },
+        },
+        responses: { '200': { description: '{ report }' }, '404': { description: 'Report not found' } },
+      },
+    },
+    '/admin/posts/{id}': {
+      delete: {
+        tags: ['admin'],
+        summary: 'Remove any post (same rules as member delete + stored media cleanup).',
+        operationId: 'adminDeletePost',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        responses: { '200': { description: '{ deleted: true }' }, '404': { description: 'Post not found' } },
+      },
+    },
+    '/admin/comments/{id}': {
+      delete: {
+        tags: ['admin'],
+        summary: 'Remove any comment (top-level with replies is tombstoned, same as member rules).',
+        operationId: 'adminDeleteComment',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        responses: { '200': { description: '{ deleted: true }' }, '404': { description: 'Comment not found' } },
+      },
+    },
   },
   components: {
     securitySchemes: {

@@ -1,7 +1,9 @@
 import { SignJWT, jwtVerify } from 'jose';
 import { USER_ROLES, type UserRole } from '../common/constants/auth.constants.js';
+import { AppError } from '../common/errors/app-error.js';
 import { env } from '../config/env.config.js';
-import type { AuthUser } from '../middleware/auth.middleware.js';
+import type { AccountStatus } from '../entities/auth.types.js';
+import type { AuthUser, TokenVerifier } from '../middleware/auth.middleware.js';
 
 const ISSUER = 'worldtaker-api';
 
@@ -39,5 +41,25 @@ export async function verifyAccessToken(token: string): Promise<AuthUser> {
       role === USER_ROLES.ADMIN || role === USER_ROLES.GUIDE
         ? (role as UserRole)
         : USER_ROLES.MEMBER,
+  };
+}
+
+/**
+ * JWT signature check + live account-status lookup. Required because
+ * ACCESS_TOKEN_TTL_MIN=0 tokens never expire on their own — without this,
+ * suspending or deleting a member would not stop their existing tokens.
+ * The role is read from the database (not the token claim) so admin role
+ * changes take effect on the very next request.
+ */
+export function createStatusCheckingVerifier(
+  loadUser: (id: number) => Promise<{ status: AccountStatus; role: UserRole } | null>,
+): TokenVerifier {
+  return async (token) => {
+    const claims = await verifyAccessToken(token);
+    const user = await loadUser(claims.id);
+    if (!user || user.status !== 'active') {
+      throw AppError.unauthorized('This account is not active');
+    }
+    return { id: claims.id, role: user.role };
   };
 }

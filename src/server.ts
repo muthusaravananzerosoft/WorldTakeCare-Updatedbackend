@@ -4,11 +4,16 @@ import { appConfig } from './config/app.config.js';
 import { env } from './config/env.config.js';
 import { databaseClient } from './database/client.js';
 import { configureTokenVerifier } from './middleware/auth.middleware.js';
-import { verifyAccessToken } from './services/jwt.service.js';
+import { userRepository } from './repositories/user.repository.js';
+import { createStatusCheckingVerifier } from './services/jwt.service.js';
 import { createSocketServer } from './realtime/socket-server.js';
 
-// Plug the real JWT verifier into the auth middleware seam.
-configureTokenVerifier(verifyAccessToken);
+// Plug the real JWT verifier into the auth middleware seam. The status check
+// runs a PK lookup per request so suspended/deleted accounts lose access on
+// their next call (access tokens never expire with ACCESS_TOKEN_TTL_MIN=0).
+configureTokenVerifier(
+  createStatusCheckingVerifier((id) => userRepository.findById(id)),
+);
 
 const app = createApp();
 
