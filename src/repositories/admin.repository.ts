@@ -62,7 +62,7 @@ interface MemberRow {
 const MEMBER_SELECT = `SELECT u.use_id, u.email, u.fname, u.lname, u.sex, u.dob,
     u.role, u.roles, u.active, u.isdel, u.suspend,
     u.registered, u.registered_ip, u.last_logged, u.activated_date, u.profile_img,
-    (o.is_member IS NOT NULL) AS online, c.con_name
+    (o.is_member IS NOT NULL) AS online, c.name AS con_name
   FROM \`user\` u
   LEFT JOIN online_users o ON o.is_member = u.use_id
   LEFT JOIN countries c ON c.con_id = u.fadd1_con_id`;
@@ -80,9 +80,11 @@ function mapStatus(row: Pick<MemberRow, 'isdel' | 'suspend' | 'active'>): Accoun
   return 'active';
 }
 
+/** Legacy date columns are epoch-seconds-as-strings — and sometimes garbage text. */
 const epoch = (v: number | string | null): string | null => {
-  if (v === null || v === undefined || v === '' || Number(v) <= 0) return null;
-  return new Date(Number(v) * 1000).toISOString();
+  const n = Number(v);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return new Date(n * 1000).toISOString();
 };
 
 function calcAge(epochSeconds: number | null): number | null {
