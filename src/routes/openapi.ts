@@ -2149,7 +2149,7 @@ export const openApiDocument = {
       put: {
         tags: ['admin'],
         summary:
-          'Change a member role (member|guide|admin). This is how admins are created — never edit the DB by hand. Demoting/removing the last admin is refused; every change is written to admin_audit_log.',
+          'Change a member role (member|guide|admin). This is how admins are created — never edit the DB by hand. Demoting/removing the last admin is refused; every change is written to admin_audit_log. POST alias available for hosts that block PUT.',
         operationId: 'adminSetMemberRole',
         security: [{ bearerAuth: [] }],
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
@@ -2171,6 +2171,26 @@ export const openApiDocument = {
           '404': { description: 'Not found' },
           '409': { description: 'Last admin cannot be demoted' },
         },
+      },
+      post: {
+        tags: ['admin'],
+        summary: 'POST alias of PUT /members/{id}/role — use this when the host WAF blocks PUT.',
+        operationId: 'adminSetMemberRolePost',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['role'],
+                properties: { role: { type: 'string', enum: ['member', 'guide', 'admin'] } },
+              },
+            },
+          },
+        },
+        responses: { '200': { description: '{ member, changed }' }, '404': { description: 'Not found' } },
       },
     },
     '/admin/contact-messages': {
@@ -2215,7 +2235,8 @@ export const openApiDocument = {
     '/admin/contact-messages/{id}': {
       delete: {
         tags: ['admin'],
-        summary: 'Delete a contact message.',
+        summary:
+          'Delete a contact message. POST /admin/contact-messages/{id}/delete is the alias for hosts that block DELETE.',
         operationId: 'adminContactDelete',
         security: [{ bearerAuth: [] }],
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
@@ -2269,7 +2290,8 @@ export const openApiDocument = {
     '/admin/posts/{id}': {
       delete: {
         tags: ['admin'],
-        summary: 'Remove any post (same rules as member delete + stored media cleanup).',
+        summary:
+          'Remove any post (same rules as member delete + stored media cleanup). POST /admin/posts/{id}/delete is the alias for hosts that block DELETE.',
         operationId: 'adminDeletePost',
         security: [{ bearerAuth: [] }],
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
@@ -2279,7 +2301,8 @@ export const openApiDocument = {
     '/admin/comments/{id}': {
       delete: {
         tags: ['admin'],
-        summary: 'Remove any comment (top-level with replies is tombstoned, same as member rules).',
+        summary:
+          'Remove any comment (top-level with replies is tombstoned, same as member rules). POST /admin/comments/{id}/delete is the alias for hosts that block DELETE.',
         operationId: 'adminDeleteComment',
         security: [{ bearerAuth: [] }],
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],

@@ -41,10 +41,19 @@ adminRouter.post(
 adminRouter.post('/members/:id/delete', memberParams, asyncHandler(adminController.deleteMember));
 adminRouter.post('/members/:id/restore', memberParams, asyncHandler(adminController.restoreMember));
 adminRouter.post('/members/:id/activate', memberParams, asyncHandler(adminController.activateMember));
+// One validate() call per route — a second call would overwrite
+// res.locals.validated and drop the params it already parsed.
+const roleSchema = { params: adminMemberIdParamsSchema, body: adminRoleBodySchema };
 adminRouter.put(
   '/members/:id/role',
-  memberParams,
-  validate({ body: adminRoleBodySchema }),
+  validate(roleSchema),
+  asyncHandler(adminController.setMemberRole),
+);
+// POST aliases — shared hosts' ModSecurity often 403s PUT/DELETE at the web
+// server before the request reaches Node. Same handler, POST always passes.
+adminRouter.post(
+  '/members/:id/role',
+  validate(roleSchema),
   asyncHandler(adminController.setMemberRole),
 );
 
@@ -69,6 +78,11 @@ adminRouter.delete(
   contactParams,
   asyncHandler(adminController.deleteContactMessage),
 );
+adminRouter.post(
+  '/contact-messages/:id/delete',
+  contactParams,
+  asyncHandler(adminController.deleteContactMessage),
+);
 
 adminRouter.get(
   '/reports',
@@ -77,10 +91,11 @@ adminRouter.get(
 );
 adminRouter.post(
   '/reports/:id/resolve',
-  memberParams,
-  validate({ body: adminReportResolveSchema }),
+  validate({ params: adminMemberIdParamsSchema, body: adminReportResolveSchema }),
   asyncHandler(adminController.resolveReport),
 );
 
 adminRouter.delete('/posts/:id', memberParams, asyncHandler(adminController.deletePost));
 adminRouter.delete('/comments/:id', memberParams, asyncHandler(adminController.deleteComment));
+adminRouter.post('/posts/:id/delete', memberParams, asyncHandler(adminController.deletePost));
+adminRouter.post('/comments/:id/delete', memberParams, asyncHandler(adminController.deleteComment));

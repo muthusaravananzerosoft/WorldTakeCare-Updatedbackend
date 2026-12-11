@@ -10,6 +10,7 @@ import { errorMiddleware } from './middleware/error.middleware.js';
 import { notFoundMiddleware } from './middleware/not-found.middleware.js';
 import { requestIdMiddleware } from './middleware/request-id.middleware.js';
 import { requestLoggerMiddleware } from './middleware/request-logger.middleware.js';
+import { methodOverrideMiddleware } from './middleware/method-override.middleware.js';
 import { apiLimiter } from './middleware/rate-limit.middleware.js';
 import { apiRouter } from './routes/index.js';
 
@@ -53,6 +54,10 @@ export function createApp(): Express {
 
   // Uploaded media (local-disk MediaStorage) — outside the API prefix.
   app.use('/uploads', express.static(env.MEDIA_STORAGE_DIR));
+
+  // Runs before routing: POST + X-HTTP-Method-Override becomes the real
+  // method (WAF workaround — see method-override.middleware.ts).
+  app.use(methodOverrideMiddleware);
 
   app.use(appConfig.apiPrefix, apiLimiter, apiRouter);
 
