@@ -7,6 +7,10 @@ on:
       - main
   workflow_dispatch:
 
+concurrency:
+  group: worldtaker-production-deployment
+  cancel-in-progress: false
+
 jobs:
   build:
     name: Build and Verify Backend
@@ -76,7 +80,84 @@ jobs:
           key: ${{ secrets.CPANEL_SSH_KEY }}
           port: ${{ secrets.CPANEL_PORT }}
           script: |
-            cd /home/uqdggrqf/deploy-staging/WorldTaker
-            test -f dist/server.js
-            echo "Staging build transferred successfully"
-            ls -lh dist/server.js
+            test -f /home/uqdggrqf/deploy-staging/WorldTaker/dist/server.js
+            echo "Staging build verified"
+
+  deploy-production:
+    name: Deploy Build to Production
+    needs: deploy-staging
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download production build
+        uses: actions/download-artifact@v4
+        with:
+          name: worldtaker-dist
+          path: dist/
+
+      - name: Prepare production release directory
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.CPANEL_HOST }}
+          username: ${{ secrets.CPANEL_USERNAME }}
+          key: ${{ secrets.CPANEL_SSH_KEY }}
+          port: ${{ secrets.CPANEL_PORT }}
+          script: |
+            mkdir -p /home/uqdggrqf/deploy-staging/releases/${{ github.sha }}
+
+      - name: Transfer build to production release directory
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.CPANEL_HOST }}
+          username: ${{ secrets.CPANEL_USERNAME }}
+          key: ${{ secrets.CPANEL_SSH_KEY }}
+          port: ${{ secrets.CPANEL_PORT }}
+          source: "dist/**"
+          target: "/home/uqdggrqf/deploy-staging/releases/${{ github.sha }}/"
+          overwrite: true
+
+      - name: Backup and deploy production build
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.CPANEL_HOST }}
+          username: ${{ secrets.CPANEL_USERNAME }}
+          key: ${{ secrets.CPANEL_SSH_KEY }}
+          port: ${{ secrets.CPANEL_PORT }}
+          script: |
+            set -eu
+
+            PROD="/home/uqdggrqf/public_html/dev/WorldTaker/Api"
+            RELEASE="/home/uqdggrqf/deploy-staging/releases/${{ github.sha }}"
+            BACKUPS="/home/uqdggrqf/deploy-backups/WorldTaker"
+
+            echo "Checking production configuration..."
+
+            test -f "$PROD/.env"
+            test -f "$PROD/server.cjs"
+            test -f "$RELEASE/dist/server.js"
+
+            mkdir -p "$BACKUPS"
+
+            BACKUP="$BACKUPS/dist-$(date +%Y%m%d-%H%M%S)"
+
+            echo "Backing up current production build..."
+
+            mv "$PROD/dist" "$BACKUP"
+
+            echo "Deploying new build..."
+
+            if mv "$RELEASE/dist" "$PROD/dist"; then
+              echo "New build installed."
+            else
+              echo "Deployment failed. Restoring previous build..."
+              mv "$BACKUP" "$PROD/dist"
+              exit 1
+            fi
+
+            echo "Restarting Passenger application..."
+
+            mkdir -p "$PROD/tmp"
+            touch "$PROD/tmp/restart.txt"
+
+            echo "Production deployment completed."
+            echo "Previous build backup: $BACKUP"
