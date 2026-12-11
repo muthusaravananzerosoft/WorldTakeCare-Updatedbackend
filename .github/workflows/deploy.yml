@@ -8,12 +8,33 @@ on:
   workflow_dispatch:
 
 jobs:
-  deploy:
-    name: Deploy to cPanel
+  build:
+    name: Build and Verify Backend
     runs-on: ubuntu-latest
 
     steps:
-      - name: Connect to cPanel and deploy
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Verify and build
+        run: npm run verify
+
+  ssh-test:
+    name: Verify cPanel SSH
+    needs: build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Connect to cPanel
         uses: appleboy/ssh-action@v1.2.0
         with:
           host: ${{ secrets.CPANEL_HOST }}
@@ -22,10 +43,6 @@ jobs:
           port: ${{ secrets.CPANEL_PORT }}
           script: |
             echo "SSH connection successful"
-            echo "Checking staging application..."
-            cd /home/uqdggrqf/deploy-staging/WorldTaker
-            git rev-parse --short HEAD
-            echo "Node version:"
             source /home/uqdggrqf/nodevenv/public_html/dev/WorldTaker/Api/24/bin/activate
             node -v
             npm -v
