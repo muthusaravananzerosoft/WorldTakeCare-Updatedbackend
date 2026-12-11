@@ -1,0 +1,31 @@
+
+name: WorldTaker Backend Deployment
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    name: Deploy to cPanel
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Connect to cPanel and deploy
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.CPANEL_HOST }}
+          username: ${{ secrets.CPANEL_USERNAME }}
+          key: ${{ secrets.CPANEL_SSH_KEY }}
+          port: ${{ secrets.CPANEL_PORT }}
+          script: |
+            echo "SSH connection successful"
+            echo "Checking staging application..."
+            cd /home/uqdggrqf/deploy-staging/WorldTaker
+            git rev-parse --short HEAD
+            echo "Node version:"
+            source /home/uqdggrqf/nodevenv/public_html/dev/WorldTaker/Api/24/bin/activate
+            node -v
+            npm -v
