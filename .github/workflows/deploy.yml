@@ -28,13 +28,26 @@ jobs:
       - name: Verify and build
         run: npm run verify
 
-  ssh-test:
-    name: Verify cPanel SSH
+      - name: Upload production build
+        uses: actions/upload-artifact@v4
+        with:
+          name: worldtaker-dist
+          path: dist/
+          if-no-files-found: error
+
+  deploy-staging:
+    name: Deploy Build to Staging
     needs: build
     runs-on: ubuntu-latest
 
     steps:
-      - name: Connect to cPanel
+      - name: Download production build
+        uses: actions/download-artifact@v4
+        with:
+          name: worldtaker-dist
+          path: dist/
+
+      - name: Prepare staging directory
         uses: appleboy/ssh-action@v1.2.0
         with:
           host: ${{ secrets.CPANEL_HOST }}
@@ -42,7 +55,29 @@ jobs:
           key: ${{ secrets.CPANEL_SSH_KEY }}
           port: ${{ secrets.CPANEL_PORT }}
           script: |
-            echo "SSH connection successful"
-            source /home/uqdggrqf/nodevenv/public_html/dev/WorldTaker/Api/24/bin/activate
-            node -v
-            npm -v
+            mkdir -p /home/uqdggrqf/deploy-staging/WorldTaker/dist
+
+      - name: Transfer build to staging
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.CPANEL_HOST }}
+          username: ${{ secrets.CPANEL_USERNAME }}
+          key: ${{ secrets.CPANEL_SSH_KEY }}
+          port: ${{ secrets.CPANEL_PORT }}
+          source: "dist/**"
+          target: "/home/uqdggrqf/deploy-staging/WorldTaker/"
+          strip_components: 1
+          overwrite: true
+
+      - name: Verify staging files
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.CPANEL_HOST }}
+          username: ${{ secrets.CPANEL_USERNAME }}
+          key: ${{ secrets.CPANEL_SSH_KEY }}
+          port: ${{ secrets.CPANEL_PORT }}
+          script: |
+            cd /home/uqdggrqf/deploy-staging/WorldTaker
+            test -f dist/server.js
+            echo "Staging build transferred successfully"
+            ls -lh dist/server.js
