@@ -25,4 +25,10 @@ export const discoveryController = {
     const { page, limit } = query<{ page: number; limit: number }>(res);
     sendSuccess(req, res, await profileService.matchMembers(req.user!.id, page, limit));
   },
+
+  /** All eligible members scored by interest match, best first, 0% last. */
+  async listMatchedAll(req: Request, res: Response) {
+    const { page, limit } = query<{ page: number; limit: number }>(res);
+    sendSuccess(req, res, await profileService.matchedAllMembers(req.user!.id, page, limit));
+  },
 };

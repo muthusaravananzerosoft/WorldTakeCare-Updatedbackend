@@ -25,6 +25,8 @@ import type {
   PersonalInput,
   PublicMemberLocation,
   PublicMemberProfile,
+  ScoredMemberCard,
+  ScoredMemberPage,
   SexValue,
   UpdateProfileInput,
   VisitedCountry,
@@ -790,6 +792,89 @@ export function createProfileService(deps: ProfileServiceDeps) {
       return {
         members,
         hasInterests: true,
+        page,
+        limit,
+        total,
+        totalPages: Math.ceil(total / limit),
+      };
+    },
+
+    /**
+     * All-members variant — every eligible member with a matchPercentage,
+     * highest first; members with no interests or no match score 0 and
+     * sink to the bottom. Same scoring as /members/matches, no filter.
+     */
+    async matchedAllMembers(
+      viewerId: number,
+      page: number,
+      limit: number,
+    ): Promise<ScoredMemberPage> {
+      const [viewerInterests, viewerRow, candidates] = await Promise.all([
+        profiles.findInterests(viewerId),
+        profiles.findProfileRow(viewerId),
+        profiles.findMatchCandidates(viewerId),
+      ]);
+
+      const viewerItems = dedupeItems([
+        ...viewerInterests.map((text): InterestItem => ({ text, fromTraits: false })),
+        ...mapTraits(viewerRow?.other ?? null).map(
+          (text): InterestItem => ({ text, fromTraits: true }),
+        ),
+      ]);
+      const hasInterests = viewerItems.length > 0;
+
+      const interestRows = await profiles.findInterestsForUsers(
+        candidates.map((c) => Number(c.use_id)),
+      );
+      const interestsByUser = new Map<number, string[]>();
+      for (const r of interestRows) {
+        const list = interestsByUser.get(Number(r.user_id)) ?? [];
+        list.push(r.interest);
+        interestsByUser.set(Number(r.user_id), list);
+      }
+
+      const scored = candidates
+        .map((row) => {
+          const userId = Number(row.use_id);
+          const memberInterests = interestsByUser.get(userId) ?? [];
+          const memberItems = dedupeItems([
+            ...memberInterests.map((text): InterestItem => ({ text, fromTraits: false })),
+            ...mapTraits(row.other).map((text): InterestItem => ({ text, fromTraits: true })),
+          ]);
+          // No viewer interests → everyone scores 0; still listed.
+          const match = hasInterests ? scoreMember(viewerItems, memberItems) : null;
+          return { row, match, interests: memberInterests };
+        })
+        .sort(
+          (a, b) =>
+            (b.match?.matchScore ?? 0) - (a.match?.matchScore ?? 0) ||
+            (b.match?.matchedInterestsCount ?? 0) - (a.match?.matchedInterestsCount ?? 0) ||
+            Number(a.row.use_id) - Number(b.row.use_id),
+        );
+
+      const total = scored.length;
+      const slice = scored.slice((page - 1) * limit, page * limit);
+      const ids = slice.map((m) => Number(m.row.use_id));
+      const favIds = await favoriteSet(viewerId, ids);
+      const friendMap = await friendStatuses(viewerId, ids);
+
+      const members: ScoredMemberCard[] = slice.map(({ row, match, interests }) => ({
+        ...toDiscoveryCard(row, favIds, friendMap),
+        interests,
+        matchedInterests:
+          match?.matchedInterests.map(({ userInterest, memberInterest, matchType }) => ({
+            userInterest,
+            memberInterest,
+            matchType,
+          })) ?? [],
+        matchedInterestsCount: match?.matchedInterestsCount ?? 0,
+        matchPercentage: match?.matchScore ?? 0,
+        priority: match?.priority ?? null,
+      }));
+
+      return {
+        members,
+        hasInterests,
         page,
         limit,
         total,

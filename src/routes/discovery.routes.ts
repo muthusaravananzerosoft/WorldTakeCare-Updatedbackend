@@ -24,3 +24,11 @@ discoveryRouter.get(
   validate({ query: memberMatchQuerySchema }),
   asyncHandler(discoveryController.listMatches),
 );
+
+// Every eligible member with a matchPercentage — matches first, 0% last.
+discoveryRouter.get(
+  '/members/matched-all',
+  requireAuth,
+  validate({ query: memberMatchQuerySchema }),
+  asyncHandler(discoveryController.listMatchedAll),
+);

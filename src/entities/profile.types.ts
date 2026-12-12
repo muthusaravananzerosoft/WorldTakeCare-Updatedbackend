@@ -306,6 +306,30 @@ export interface MemberMatchPage {
   totalPages: number;
 }
 
+/**
+ * Discovery card with a match percentage — used by /members/matched-all,
+ * which lists EVERY eligible member (0% members sink to the bottom).
+ */
+export interface ScoredMemberCard extends MemberDiscoveryCard {
+  interests: string[];
+  matchedInterests: MatchedInterestPair[];
+  matchedInterestsCount: number;
+  /** 0–100 — 0 when nothing in the viewer's interests matches. */
+  matchPercentage: number;
+  /** null when the member scored 0 — no badge to show. */
+  priority: InterestMatchType | null;
+}
+
+export interface ScoredMemberPage {
+  members: ScoredMemberCard[];
+  /** False when the viewer saved no interests or traits — everyone scores 0. */
+  hasInterests: boolean;
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+}
+
 // ---- Reference options -----------------------------------------------------
 
 export interface ValueOption<V extends string = string> {

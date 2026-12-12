@@ -588,6 +588,35 @@ export const openApiDocument = {
         },
       },
     },
+    '/discovery/members/matched-all': {
+      get: {
+        tags: ['discovery'],
+        summary:
+          'Every eligible member scored by interest match — same engine as /members/matches but unfiltered: members sorted by matchPercentage DESC (0–100), members with no matching or no interests score 0 and appear last (priority null). Blocked pairs, non-members and the caller are excluded. hasInterests is false when the caller has saved no interests or traits — everyone then scores 0.',
+        operationId: 'matchedAllMembers',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          {
+            name: 'page',
+            in: 'query',
+            schema: { type: 'integer', minimum: 1, maximum: 1000000, default: 1 },
+          },
+          {
+            name: 'limit',
+            in: 'query',
+            schema: { type: 'integer', minimum: 1, maximum: 50, default: 15 },
+          },
+        ],
+        responses: {
+          '200': {
+            description:
+              '{ members: [{ id, firstName, lastName, gender, age, location, languages, profileImage, coverImage, lookingToMeet, maritalStatus, traits, interests, isFavorite, friendStatus, matchedInterests: [{ userInterest, memberInterest, matchType }], matchedInterestsCount, matchPercentage, priority|null }], hasInterests, page, limit, total, totalPages }',
+          },
+          '400': { description: 'Invalid pagination parameter' },
+          '401': { description: 'Authentication required' },
+        },
+      },
+    },
     '/reference/options': {
       get: {
         tags: ['reference-data'],
