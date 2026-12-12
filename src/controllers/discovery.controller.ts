@@ -19,4 +19,10 @@ export const discoveryController = {
       await profileService.discoverMembers(filters, page, limit, req.user?.id),
     );
   },
+
+  /** Interest-based matches — requires the member's saved interests/traits. */
+  async listMatches(req: Request, res: Response) {
+    const { page, limit } = query<{ page: number; limit: number }>(res);
+    sendSuccess(req, res, await profileService.matchMembers(req.user!.id, page, limit));
+  },
 };

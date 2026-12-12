@@ -62,6 +62,9 @@ export const LOOKING_TO_MEET_OPTIONS = [
 ] as const;
 
 export const MAX_NATIONALITIES = 5;
+/** Free-text interests stored in user_interests — count and per-item length. */
+export const MAX_INTERESTS = 15;
+export const MAX_INTEREST_LENGTH = 150;
 /** "Currently visiting" is a single country in the new UI. */
 export const MAX_VISITING_COUNTRIES = 1;
 /** "Planning to visit" list — up to two countries. */

@@ -474,7 +474,7 @@ export const openApiDocument = {
         responses: {
           '200': {
             description:
-              'member: id, username, online, profileImage, coverImage, backgroundMusic, first/last name, sex, age, maritalStatus, race/religion/height/education, languages, traits, nationalities, lookingToMeet, writeSomething/about, primary/secondary location (country/state/city), visitedCountries, visitingCountries, planningCountries',
+              'member: id, username, online, profileImage, coverImage, backgroundMusic, first/last name, sex, age, maritalStatus, race/religion/height/education, languages, traits, interests, nationalities, lookingToMeet, writeSomething/about, primary/secondary location (country/state/city), visitedCountries, visitingCountries, planningCountries',
           },
           '404': { description: 'Member not found or not publicly visible' },
         },
@@ -556,6 +556,35 @@ export const openApiDocument = {
               'Page of public member cards with page, limit, total and totalPages. Results omit email, date of birth and private account fields.',
           },
           '400': { description: 'Invalid search, filter, sort or pagination parameter' },
+        },
+      },
+    },
+    '/discovery/members/matches': {
+      get: {
+        tags: ['discovery'],
+        summary:
+          'Interest-based member matching for the logged-in member. Compares the caller\'s free-text interests (and trait chips) against every eligible member\'s, ranks by matchScore and returns each member\'s matched interest pairs. priority: TEACHING_MATCH (member can teach a subject the viewer wants to learn) > STRONG_MATCH > GENERAL_MATCH. Blocked pairs, non-members and the caller are excluded. hasInterests is false when the caller has saved no interests or traits.',
+        operationId: 'matchMembers',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          {
+            name: 'page',
+            in: 'query',
+            schema: { type: 'integer', minimum: 1, maximum: 1000000, default: 1 },
+          },
+          {
+            name: 'limit',
+            in: 'query',
+            schema: { type: 'integer', minimum: 1, maximum: 50, default: 15 },
+          },
+        ],
+        responses: {
+          '200': {
+            description:
+              '{ members: [{ id, firstName, lastName, gender, age, location, languages, profileImage, coverImage, lookingToMeet, maritalStatus, traits, interests, isFavorite, friendStatus, matchedInterests: [{ userInterest, memberInterest, matchType }], matchedInterestsCount, matchScore, priority }], hasInterests, page, limit, total, totalPages }',
+          },
+          '400': { description: 'Invalid pagination parameter' },
+          '401': { description: 'Authentication required' },
         },
       },
     },
@@ -2411,6 +2440,13 @@ export const openApiDocument = {
             items: { type: 'string', minLength: 1, maxLength: 60 },
             description:
               'Preset values (non_smoker, vegetarian, tourist_guide) and/or custom trait labels — no commas, not numeric-only',
+          },
+          interests: {
+            type: 'array',
+            maxItems: 15,
+            items: { type: 'string', minLength: 2, maxLength: 150 },
+            description:
+              'Free-text interests ("I want to learn French") — full replacement of the member\'s list; case-insensitive duplicates are merged',
           },
           nationalities: { type: 'array', maxItems: 5, items: { type: 'string', minLength: 2, maxLength: 2 } },
           lookingToMeet: { type: 'string', enum: ['man', 'woman', 'man_or_woman', 'other'], nullable: true },

@@ -132,6 +132,8 @@ export interface PersonalInput {
   languages?: string | null;
   /** Preset values and/or custom trait labels. */
   traits?: string[];
+  /** Free-text interests ("I want to learn French") — replaces the list when present. */
+  interests?: string[];
   /** ISO country codes, max MAX_NATIONALITIES. */
   nationalities?: string[];
   lookingToMeet?: LookingToMeet | null;
@@ -191,6 +193,8 @@ export interface PersonalProfile {
   education: NamedOption | null;
   languages: string | null;
   traits: string[];
+  /** Free-text interests from user_interests (as typed by the member). */
+  interests: string[];
   nationalities: CountryRef[];
   lookingToMeet: LookingToMeet | null;
   lookingToMeetOther: string | null;
@@ -270,6 +274,36 @@ export interface MemberListItem {
   online: boolean;
   /** True when the requesting user favourited this member. */
   isFavorite: boolean;
+}
+
+// ---- Interest matching (GET /discovery/members/matches) ---------------------
+
+export type InterestMatchType = 'TEACHING_MATCH' | 'STRONG_MATCH' | 'GENERAL_MATCH';
+
+export interface MatchedInterestPair {
+  userInterest: string;
+  memberInterest: string;
+  matchType: InterestMatchType;
+}
+
+/** Discovery card enriched with the interest-match detail. */
+export interface MemberMatchCard extends MemberDiscoveryCard {
+  /** All free-text interests the member saved (traits shown separately). */
+  interests: string[];
+  matchedInterests: MatchedInterestPair[];
+  matchedInterestsCount: number;
+  matchScore: number;
+  priority: InterestMatchType;
+}
+
+export interface MemberMatchPage {
+  members: MemberMatchCard[];
+  /** False when the viewer saved no interests or traits — list is then empty. */
+  hasInterests: boolean;
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
 }
 
 // ---- Reference options -----------------------------------------------------

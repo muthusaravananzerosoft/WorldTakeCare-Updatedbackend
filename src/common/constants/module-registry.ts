@@ -130,7 +130,7 @@ export const MODULES = [
     basePath: '/discovery',
     status: 'implemented',
     summary:
-      'Public member discovery listing with name, age, gender, location, language and profile-preference filters, stable sorting and pagination. Other legacy discovery lists remain planned; homepage newest members remains GET /users/newest.',
+      'Public member discovery listing with name, age, gender, location, language and profile-preference filters, stable sorting and pagination. GET /discovery/members/matches ranks members by interest similarity (free-text user_interests + legacy trait chips; teach/learn intent boosts TEACHING_MATCH). Other legacy discovery lists remain planned; homepage newest members remains GET /users/newest.',
     legacyFiles: [
       'search.php',
       'search-check.php',

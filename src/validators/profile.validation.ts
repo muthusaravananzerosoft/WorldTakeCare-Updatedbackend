@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import {
   MARITAL_STATUS_OPTIONS,
+  MAX_INTEREST_LENGTH,
+  MAX_INTERESTS,
   MAX_NATIONALITIES,
   MAX_PLANNING_COUNTRIES,
   MAX_TRAIT_CSV_LENGTH,
@@ -81,6 +83,11 @@ const personalSchema = z
       .refine((list) => list.join(',').length <= MAX_TRAIT_CSV_LENGTH, {
         message: 'Traits are too long combined',
       })
+      .optional(),
+    /** Free-text interests — replaces the member's list when present. */
+    interests: z
+      .array(z.string().trim().min(2, 'Interest must be at least 2 characters').max(MAX_INTEREST_LENGTH))
+      .max(MAX_INTERESTS, `Add at most ${MAX_INTERESTS} interests`)
       .optional(),
     nationalities: z.array(countryCodeSchema).max(MAX_NATIONALITIES).optional(),
     lookingToMeet: z.enum(['man', 'woman', 'man_or_woman', 'other']).nullish(),

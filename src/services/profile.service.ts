@@ -17,7 +17,10 @@ import type {
   LocationProfile,
   MemberDiscoveryCard,
   MemberDiscoveryFilters,
+  MemberDiscoveryRow,
   MemberListItem,
+  MemberMatchCard,
+  MemberMatchPage,
   MemberProfile,
   PersonalInput,
   PublicMemberLocation,
@@ -26,6 +29,12 @@ import type {
   UpdateProfileInput,
   VisitedCountry,
 } from '../entities/profile.types.js';
+import {
+  dedupeItems,
+  normalizeInterest,
+  scoreMember,
+  type InterestItem,
+} from './interest-matcher.js';
 import { validateAudioUpload } from '../integrations/storage/audio-validation.js';
 import { validateImageUpload } from '../integrations/storage/image-validation.js';
 import { keyFromStoredUrl } from '../integrations/storage/local-disk-storage.js';
@@ -191,12 +200,14 @@ export function createProfileService(deps: ProfileServiceDeps) {
       .map((s) => Number(s.trim()))
       .filter((n) => Number.isInteger(n) && n > 0);
 
-    const [nationalities, visitedRows, visitingRow, planningRows] = await Promise.all([
-      profiles.findCountriesByIds(nationalityIds),
-      profiles.findVisited(userId),
-      profiles.findVisiting(userId),
-      profiles.findPlanning(userId),
-    ]);
+    const [nationalities, visitedRows, visitingRow, planningRows, interests] =
+      await Promise.all([
+        profiles.findCountriesByIds(nationalityIds),
+        profiles.findVisited(userId),
+        profiles.findVisiting(userId),
+        profiles.findPlanning(userId),
+        profiles.findInterests(userId),
+      ]);
 
     const { lookingToMeet, lookingToMeetOther } = mapLookingToMeet(row.looking_to_meet);
 
@@ -241,6 +252,7 @@ export function createProfileService(deps: ProfileServiceDeps) {
         education: row.fedu_id && row.edu_name ? { id: row.fedu_id, name: row.edu_name } : null,
         languages: row.languages || null,
         traits: mapTraits(row.other),
+        interests,
         nationalities,
         lookingToMeet,
         lookingToMeetOther,
@@ -548,6 +560,20 @@ export function createProfileService(deps: ProfileServiceDeps) {
         planning = [...new Set(input.planningCountries.map((c) => countries.get(c)!.id))];
       }
 
+      // Free-text interests — replace semantics, deduped by normalized text.
+      let interests: { interest: string; normalized: string }[] | undefined;
+      if (input.personal?.interests !== undefined) {
+        const seen = new Set<string>();
+        interests = [];
+        for (const raw of input.personal.interests) {
+          const interest = raw.trim();
+          const normalized = normalizeInterest(interest);
+          if (!normalized || seen.has(normalized)) continue;
+          seen.add(normalized);
+          interests.push({ interest, normalized });
+        }
+      }
+
       // Profile photo + cover image — multipart files win over remove flags.
       // New files are stored before the save; old files are deleted after it.
       const photo = await imageColumn(
@@ -584,7 +610,7 @@ export function createProfileService(deps: ProfileServiceDeps) {
       );
 
       try {
-        await profiles.saveProfile(userId, { columns, visited, visiting, planning });
+        await profiles.saveProfile(userId, { columns, visited, visiting, planning, interests });
       } catch (err) {
         // Save failed — don't orphan the freshly stored files.
         for (const key of storedKeys) await storage.delete(key).catch(() => undefined);
@@ -669,40 +695,10 @@ export function createProfileService(deps: ProfileServiceDeps) {
       viewerId?: number,
     ) {
       const result = await profiles.findDiscoveryPage(filters, page, limit);
-      const favIds = await favoriteSet(
-        viewerId,
-        result.items.map((r) => Number(r.use_id)),
-      );
-      const friendMap = await friendStatuses(
-        viewerId,
-        result.items.map((r) => Number(r.use_id)),
-      );
-      const members: MemberDiscoveryCard[] = result.items.map((row) => ({
-        id: Number(row.use_id),
-        firstName: row.fname,
-        lastName: row.lname,
-        gender: sexValue(row.sex) as SexValue | null,
-        age: calcAge(row.dob),
-        location: {
-          country: row.country_id
-            ? {
-                id: Number(row.country_id),
-                code: row.country_code,
-                name: row.country_name ?? '',
-              }
-            : null,
-          state: row.state_id ? { id: Number(row.state_id), name: row.state_name ?? '' } : null,
-          city: row.city || null,
-        },
-        languages: row.languages || null,
-        profileImage: row.profile_img || null,
-        coverImage: row.img || null,
-        lookingToMeet: mapLookingToMeet(row.looking_to_meet).lookingToMeet,
-        maritalStatus: maritalStatusValue(row.marital_status) as MemberDiscoveryCard['maritalStatus'],
-        traits: mapTraits(row.other),
-        isFavorite: favIds.has(Number(row.use_id)),
-        friendStatus: friendMap.get(Number(row.use_id)) ?? 'none',
-      }));
+      const ids = result.items.map((r) => Number(r.use_id));
+      const favIds = await favoriteSet(viewerId, ids);
+      const friendMap = await friendStatuses(viewerId, ids);
+      const members = result.items.map((row) => toDiscoveryCard(row, favIds, friendMap));
 
       return {
         members,
@@ -712,6 +708,124 @@ export function createProfileService(deps: ProfileServiceDeps) {
         totalPages: Math.ceil(result.totalItems / limit),
       };
     },
+
+    /**
+     * Interest-based matching — members ranked by how closely their
+     * free-text interests (and legacy traits) match the viewer's, highest
+     * score first. Viewer interests come from user_interests plus their
+     * trait chips; members with zero match are excluded.
+     */
+    async matchMembers(viewerId: number, page: number, limit: number): Promise<MemberMatchPage> {
+      const [viewerInterests, viewerRow, candidates] = await Promise.all([
+        profiles.findInterests(viewerId),
+        profiles.findProfileRow(viewerId),
+        profiles.findMatchCandidates(viewerId),
+      ]);
+
+      const viewerItems = dedupeItems([
+        ...viewerInterests.map((text): InterestItem => ({ text, fromTraits: false })),
+        ...mapTraits(viewerRow?.other ?? null).map(
+          (text): InterestItem => ({ text, fromTraits: true }),
+        ),
+      ]);
+      if (viewerItems.length === 0) {
+        return { members: [], hasInterests: false, page, limit, total: 0, totalPages: 0 };
+      }
+
+      const interestRows = await profiles.findInterestsForUsers(
+        candidates.map((c) => Number(c.use_id)),
+      );
+      const interestsByUser = new Map<number, string[]>();
+      for (const r of interestRows) {
+        const list = interestsByUser.get(Number(r.user_id)) ?? [];
+        list.push(r.interest);
+        interestsByUser.set(Number(r.user_id), list);
+      }
+
+      const scored = candidates
+        .map((row) => {
+          const userId = Number(row.use_id);
+          const memberInterests = interestsByUser.get(userId) ?? [];
+          const memberItems = dedupeItems([
+            ...memberInterests.map((text): InterestItem => ({ text, fromTraits: false })),
+            ...mapTraits(row.other).map((text): InterestItem => ({ text, fromTraits: true })),
+          ]);
+          const match = scoreMember(viewerItems, memberItems);
+          if (!match) return null;
+          return {
+            row,
+            match,
+            interests: memberInterests,
+          };
+        })
+        .filter((m): m is NonNullable<typeof m> => m !== null)
+        .sort(
+          (a, b) =>
+            b.match.matchScore - a.match.matchScore ||
+            b.match.matchedInterestsCount - a.match.matchedInterestsCount ||
+            Number(a.row.use_id) - Number(b.row.use_id),
+        );
+
+      const total = scored.length;
+      const slice = scored.slice((page - 1) * limit, page * limit);
+      const ids = slice.map((m) => Number(m.row.use_id));
+      const favIds = await favoriteSet(viewerId, ids);
+      const friendMap = await friendStatuses(viewerId, ids);
+
+      const members: MemberMatchCard[] = slice.map(({ row, match, interests }) => ({
+        ...toDiscoveryCard(row, favIds, friendMap),
+        interests,
+        matchedInterests: match.matchedInterests.map(
+          ({ userInterest, memberInterest, matchType }) => ({
+            userInterest,
+            memberInterest,
+            matchType,
+          }),
+        ),
+        matchedInterestsCount: match.matchedInterestsCount,
+        matchScore: match.matchScore,
+        priority: match.priority,
+      }));
+
+      return {
+        members,
+        hasInterests: true,
+        page,
+        limit,
+        total,
+        totalPages: Math.ceil(total / limit),
+      };
+    },
+  };
+}
+
+/** Discovery row → card shared by the list and the match response. */
+function toDiscoveryCard(
+  row: MemberDiscoveryRow,
+  favIds: Set<number>,
+  friendMap: Map<number, CardFriendStatus>,
+): MemberDiscoveryCard {
+  return {
+    id: Number(row.use_id),
+    firstName: row.fname,
+    lastName: row.lname,
+    gender: sexValue(row.sex) as SexValue | null,
+    age: calcAge(row.dob),
+    location: {
+      country: row.country_id
+        ? { id: Number(row.country_id), code: row.country_code, name: row.country_name ?? '' }
+        : null,
+      state: row.state_id ? { id: Number(row.state_id), name: row.state_name ?? '' } : null,
+      city: row.city || null,
+    },
+    languages: row.languages || null,
+    profileImage: row.profile_img || null,
+    coverImage: row.img || null,
+    lookingToMeet: mapLookingToMeet(row.looking_to_meet).lookingToMeet,
+    maritalStatus: maritalStatusValue(row.marital_status) as MemberDiscoveryCard['maritalStatus'],
+    traits: mapTraits(row.other),
+    isFavorite: favIds.has(Number(row.use_id)),
+    friendStatus: friendMap.get(Number(row.use_id)) ?? 'none',
   };
 }
 

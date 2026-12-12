@@ -120,6 +120,8 @@ export interface ProfileWrite {
   visiting?: number[] | undefined;
   /** 0–2 country ids; empty array deletes the rows. */
   planning?: number[] | undefined;
+  /** Free-text interests — replace semantics, empty array clears the list. */
+  interests?: { interest: string; normalized: string }[] | undefined;
 }
 
 export interface ProfileRepository {
@@ -143,6 +145,15 @@ export interface ProfileRepository {
     page: number,
     limit: number,
   ): Promise<MemberDiscoveryPage>;
+  /** Free-text interests saved by one member, newest first. */
+  findInterests(userId: number): Promise<string[]>;
+  /** Interest rows for a set of members (matching fan-out). */
+  findInterestsForUsers(userIds: number[]): Promise<{ user_id: number; interest: string }[]>;
+  /**
+   * All eligible members for interest matching — same visibility rules as
+   * discovery, excluding the viewer and anyone blocked in either direction.
+   */
+  findMatchCandidates(excludeUserId: number): Promise<MemberDiscoveryRow[]>;
 }
 
 const PROFILE_SELECT = `SELECT u.fname, u.lname, u.profile_img, u.img, u.bg_music, u.sex, u.dob, u.marital_status, u.languages, u.\`other\`,
@@ -165,6 +176,33 @@ const PROFILE_SELECT = `SELECT u.fname, u.lname, u.profile_img, u.img, u.bg_musi
   LEFT JOIN countries c2 ON c2.con_id = u.fadd2_con_id
   LEFT JOIN country_states s2 ON s2.sta_id = u.fadd2_sta_id
   WHERE u.use_id = ?`;
+
+const DISCOVERY_CARD_SELECT = `SELECT u.use_id, u.fname, u.lname, u.profile_img, u.img, u.sex, u.dob,
+       u.marital_status, u.languages, u.\`other\`, u.looking_to_meet,
+       CASE
+         WHEN NULLIF(u.fadd1_con_id, 0) IS NOT NULL THEN u.fadd1_con_id
+         ELSE NULLIF(u.fadd2_con_id, 0)
+       END AS country_id,
+       CASE
+         WHEN NULLIF(u.fadd1_con_id, 0) IS NOT NULL THEN c1.code
+         ELSE c2.code
+       END AS country_code,
+       CASE
+         WHEN NULLIF(u.fadd1_con_id, 0) IS NOT NULL THEN c1.name
+         ELSE c2.name
+       END AS country_name,
+       CASE
+         WHEN NULLIF(u.fadd1_con_id, 0) IS NOT NULL THEN NULLIF(u.fadd1_sta_id, 0)
+         ELSE NULLIF(u.fadd2_sta_id, 0)
+       END AS state_id,
+       CASE
+         WHEN NULLIF(u.fadd1_con_id, 0) IS NOT NULL THEN s1.name
+         ELSE s2.name
+       END AS state_name,
+       CASE
+         WHEN NULLIF(u.fadd1_con_id, 0) IS NOT NULL THEN NULLIF(u.fadd1_cit_id, '')
+         ELSE NULLIF(u.fadd2_cit_id, '')
+       END AS city`;
 
 const DISCOVERY_FROM = `FROM \`user\` u
   LEFT JOIN countries c1 ON c1.con_id = u.fadd1_con_id
@@ -421,39 +459,51 @@ export const profileRepository: ProfileRepository = {
     );
     const offset = (page - 1) * limit;
     const items = await databaseClient.query<MemberDiscoveryRow>(
-      `SELECT u.use_id, u.fname, u.lname, u.profile_img, u.img, u.sex, u.dob,
-              u.marital_status, u.languages, u.\`other\`, u.looking_to_meet,
-              CASE
-                WHEN NULLIF(u.fadd1_con_id, 0) IS NOT NULL THEN u.fadd1_con_id
-                ELSE NULLIF(u.fadd2_con_id, 0)
-              END AS country_id,
-              CASE
-                WHEN NULLIF(u.fadd1_con_id, 0) IS NOT NULL THEN c1.code
-                ELSE c2.code
-              END AS country_code,
-              CASE
-                WHEN NULLIF(u.fadd1_con_id, 0) IS NOT NULL THEN c1.name
-                ELSE c2.name
-              END AS country_name,
-              CASE
-                WHEN NULLIF(u.fadd1_con_id, 0) IS NOT NULL THEN NULLIF(u.fadd1_sta_id, 0)
-                ELSE NULLIF(u.fadd2_sta_id, 0)
-              END AS state_id,
-              CASE
-                WHEN NULLIF(u.fadd1_con_id, 0) IS NOT NULL THEN s1.name
-                ELSE s2.name
-              END AS state_name,
-              CASE
-                WHEN NULLIF(u.fadd1_con_id, 0) IS NOT NULL THEN NULLIF(u.fadd1_cit_id, '')
-                ELSE NULLIF(u.fadd2_cit_id, '')
-              END AS city
-         ${DISCOVERY_FROM}
+      `${DISCOVERY_CARD_SELECT} ${DISCOVERY_FROM}
         WHERE ${where}
         ORDER BY ${discoveryOrderBy(filters.sort)}
         LIMIT ? OFFSET ?`,
       [...params, limit, offset],
     );
     return { items, totalItems: Number(countRows[0]?.total ?? 0) };
+  },
+
+  async findInterests(userId) {
+    const rows = await databaseClient.query<{ interest: string }>(
+      'SELECT interest FROM user_interests WHERE user_id = ? ORDER BY id ASC',
+      [userId],
+    );
+    return rows.map((r) => r.interest);
+  },
+
+  async findInterestsForUsers(userIds) {
+    if (userIds.length === 0) return [];
+    return databaseClient.query<{ user_id: number; interest: string }>(
+      `SELECT user_id, interest FROM user_interests
+        WHERE user_id IN (${userIds.map(() => '?').join(', ')})
+        ORDER BY id ASC`,
+      userIds,
+    );
+  },
+
+  async findMatchCandidates(excludeUserId) {
+    return databaseClient.query<MemberDiscoveryRow>(
+      `${DISCOVERY_CARD_SELECT} ${DISCOVERY_FROM}
+        WHERE u.active = 1
+          AND u.isdel = 0
+          AND u.suspend = 0
+          AND u.marital_status <> 9
+          AND TRIM(u.fname) <> ''
+          AND TRIM(u.lname) <> ''
+          AND ${MEMBER_ROLE_CLAUSE}
+          AND u.use_id <> ?
+          AND NOT EXISTS (
+            SELECT 1 FROM user_blocks b
+             WHERE (b.blocker_id = ? AND b.blocked_id = u.use_id)
+                OR (b.blocker_id = u.use_id AND b.blocked_id = ?)
+          )`,
+      [excludeUserId, excludeUserId, excludeUserId],
+    );
   },
 
   async saveProfile(userId, write) {
@@ -516,6 +566,16 @@ export const profileRepository: ProfileRepository = {
           await conn.execute(
             'INSERT INTO user_planning_countries (fuse_id, fcon_id, position) VALUES (?, ?, ?)',
             [userId, countryId, position],
+          );
+        }
+      }
+
+      if (write.interests !== undefined) {
+        await conn.execute('DELETE FROM user_interests WHERE user_id = ?', [userId]);
+        for (const item of write.interests) {
+          await conn.execute(
+            'INSERT INTO user_interests (user_id, interest, normalized) VALUES (?, ?, ?)',
+            [userId, item.interest, item.normalized],
           );
         }
       }
