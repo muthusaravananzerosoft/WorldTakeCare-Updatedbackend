@@ -146,6 +146,11 @@ function fakeProfiles(row: ProfileUserRow | null = baseRow()) {
       ],
       totalItems: 21,
     })),
+    findInterests: vi.fn(async () => ['I want to learn French', 'I like hiking']),
+    findInterestsForUsers: vi.fn(async () => [
+      { user_id: 860, interest: 'I am a French tutor' },
+    ]),
+    findMatchCandidates: vi.fn(async () => []),
   };
   return { profiles, writes };
 }
