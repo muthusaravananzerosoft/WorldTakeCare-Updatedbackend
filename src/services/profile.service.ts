@@ -32,10 +32,9 @@ import type {
   VisitedCountry,
 } from '../entities/profile.types.js';
 import {
-  dedupeItems,
+  dedupeInterests,
   normalizeInterest,
   scoreMember,
-  type InterestItem,
 } from './interest-matcher.js';
 import { validateAudioUpload } from '../integrations/storage/audio-validation.js';
 import { validateImageUpload } from '../integrations/storage/image-validation.js';
@@ -713,23 +712,17 @@ export function createProfileService(deps: ProfileServiceDeps) {
 
     /**
      * Interest-based matching — members ranked by how closely their
-     * free-text interests (and legacy traits) match the viewer's, highest
-     * score first. Viewer interests come from user_interests plus their
-     * trait chips; members with zero match are excluded.
+     * free-text interests match the viewer's, highest score first.
+     * Only user_interests rows count (trait chips are not compared);
+     * members with zero match are excluded.
      */
     async matchMembers(viewerId: number, page: number, limit: number): Promise<MemberMatchPage> {
-      const [viewerInterests, viewerRow, candidates] = await Promise.all([
+      const [viewerInterests, candidates] = await Promise.all([
         profiles.findInterests(viewerId),
-        profiles.findProfileRow(viewerId),
         profiles.findMatchCandidates(viewerId),
       ]);
 
-      const viewerItems = dedupeItems([
-        ...viewerInterests.map((text): InterestItem => ({ text, fromTraits: false })),
-        ...mapTraits(viewerRow?.other ?? null).map(
-          (text): InterestItem => ({ text, fromTraits: true }),
-        ),
-      ]);
+      const viewerItems = dedupeInterests(viewerInterests);
       if (viewerItems.length === 0) {
         return { members: [], hasInterests: false, page, limit, total: 0, totalPages: 0 };
       }
@@ -748,11 +741,7 @@ export function createProfileService(deps: ProfileServiceDeps) {
         .map((row) => {
           const userId = Number(row.use_id);
           const memberInterests = interestsByUser.get(userId) ?? [];
-          const memberItems = dedupeItems([
-            ...memberInterests.map((text): InterestItem => ({ text, fromTraits: false })),
-            ...mapTraits(row.other).map((text): InterestItem => ({ text, fromTraits: true })),
-          ]);
-          const match = scoreMember(viewerItems, memberItems);
+          const match = scoreMember(viewerItems, dedupeInterests(memberInterests));
           if (!match) return null;
           return {
             row,
@@ -803,24 +792,19 @@ export function createProfileService(deps: ProfileServiceDeps) {
      * All-members variant — every eligible member with a matchPercentage,
      * highest first; members with no interests or no match score 0 and
      * sink to the bottom. Same scoring as /members/matches, no filter.
+     * Only user_interests rows count (trait chips are not compared).
      */
     async matchedAllMembers(
       viewerId: number,
       page: number,
       limit: number,
     ): Promise<ScoredMemberPage> {
-      const [viewerInterests, viewerRow, candidates] = await Promise.all([
+      const [viewerInterests, candidates] = await Promise.all([
         profiles.findInterests(viewerId),
-        profiles.findProfileRow(viewerId),
         profiles.findMatchCandidates(viewerId),
       ]);
 
-      const viewerItems = dedupeItems([
-        ...viewerInterests.map((text): InterestItem => ({ text, fromTraits: false })),
-        ...mapTraits(viewerRow?.other ?? null).map(
-          (text): InterestItem => ({ text, fromTraits: true }),
-        ),
-      ]);
+      const viewerItems = dedupeInterests(viewerInterests);
       const hasInterests = viewerItems.length > 0;
 
       const interestRows = await profiles.findInterestsForUsers(
@@ -837,12 +821,10 @@ export function createProfileService(deps: ProfileServiceDeps) {
         .map((row) => {
           const userId = Number(row.use_id);
           const memberInterests = interestsByUser.get(userId) ?? [];
-          const memberItems = dedupeItems([
-            ...memberInterests.map((text): InterestItem => ({ text, fromTraits: false })),
-            ...mapTraits(row.other).map((text): InterestItem => ({ text, fromTraits: true })),
-          ]);
           // No viewer interests → everyone scores 0; still listed.
-          const match = hasInterests ? scoreMember(viewerItems, memberItems) : null;
+          const match = hasInterests
+            ? scoreMember(viewerItems, dedupeInterests(memberInterests))
+            : null;
           return { row, match, interests: memberInterests };
         })
         .sort(

@@ -1,13 +1,12 @@
 /**
  * Interest matching engine — pure, testable scoring with no I/O.
  *
- * Free-text interests ("I want to learn French") and legacy trait labels are
- * normalised into concept tokens, then every viewer interest is compared
- * against every member interest:
+ * Free-text interests ("I want to learn French") are normalised into
+ * concept tokens, then every viewer interest is compared against every
+ * member interest:
  *
  *   TEACHING_MATCH — the viewer wants to LEARN a subject and the member
  *                    expresses TEACH intent on it (learn French ↔ French tutor).
- *                    Only free-text pairs qualify — trait chips carry no intent.
  *   STRONG_MATCH   — the pair shares most of its concept tokens.
  *   GENERAL_MATCH  — the pair shares at least one concept token.
  *
@@ -17,11 +16,8 @@
 
 export type MatchType = 'TEACHING_MATCH' | 'STRONG_MATCH' | 'GENERAL_MATCH';
 
-export interface InterestItem {
-  text: string;
-  /** Trait chips carry no teach/learn intent — capped at GENERAL/STRONG. */
-  fromTraits: boolean;
-}
+/** One free-text interest as typed by the member. */
+export type InterestItem = string;
 
 export interface MatchedInterestPair {
   userInterest: string;
@@ -169,15 +165,14 @@ function intentOf(text: string): { learn: boolean; teach: boolean } {
 }
 
 interface ParsedItem {
-  item: InterestItem;
+  text: string;
   concepts: Set<string>;
   learn: boolean;
   teach: boolean;
 }
 
-function parse(item: InterestItem): ParsedItem {
-  const intent = item.fromTraits ? { learn: false, teach: false } : intentOf(item.text);
-  return { item, concepts: interestConcepts(item.text), ...intent };
+function parse(text: string): ParsedItem {
+  return { text, concepts: interestConcepts(text), ...intentOf(text) };
 }
 
 function pairType(viewer: ParsedItem, member: ParsedItem, shared: number, minSize: number): MatchType {
@@ -189,11 +184,11 @@ function pairType(viewer: ParsedItem, member: ParsedItem, shared: number, minSiz
 /**
  * Score one member against the viewer. Returns null when nothing matches.
  * Each viewer interest contributes its single best pair so the count is the
- * number of viewer interests covered and repeated chips can't inflate it.
+ * number of viewer interests covered and repeated entries can't inflate it.
  */
-export function scoreMember(viewerItems: InterestItem[], memberItems: InterestItem[]): MatchResult | null {
-  const viewers = viewerItems.map(parse);
-  const members = memberItems.map(parse);
+export function scoreMember(viewerInterests: string[], memberInterests: string[]): MatchResult | null {
+  const viewers = viewerInterests.map(parse);
+  const members = memberInterests.map(parse);
   const best = new Map<string, MatchedInterestPair>();
 
   for (const v of viewers) {
@@ -204,11 +199,11 @@ export function scoreMember(viewerItems: InterestItem[], memberItems: InterestIt
       const minSize = Math.min(v.concepts.size, m.concepts.size);
       const type = pairType(v, m, shared, minSize);
       const score = PAIR_SCORES[type];
-      const existing = best.get(v.item.text);
+      const existing = best.get(v.text);
       if (!existing || score > existing.score) {
-        best.set(v.item.text, {
-          userInterest: v.item.text,
-          memberInterest: m.item.text,
+        best.set(v.text, {
+          userInterest: v.text,
+          memberInterest: m.text,
           matchType: type,
           score,
         });
@@ -231,15 +226,15 @@ export function scoreMember(viewerItems: InterestItem[], memberItems: InterestIt
   };
 }
 
-/** Dedupe viewer/member item lists by normalized text, interests winning over traits. */
-export function dedupeItems(items: InterestItem[]): InterestItem[] {
+/** Dedupe interest lists by normalized text. */
+export function dedupeInterests(texts: string[]): string[] {
   const seen = new Set<string>();
-  const out: InterestItem[] = [];
-  for (const item of items) {
-    const key = normalizeInterest(item.text);
+  const out: string[] = [];
+  for (const text of texts) {
+    const key = normalizeInterest(text);
     if (!key || seen.has(key)) continue;
     seen.add(key);
-    out.push(item);
+    out.push(text);
   }
   return out;
 }

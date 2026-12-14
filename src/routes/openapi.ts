@@ -563,7 +563,7 @@ export const openApiDocument = {
       get: {
         tags: ['discovery'],
         summary:
-          'Interest-based member matching for the logged-in member. Compares the caller\'s free-text interests (and trait chips) against every eligible member\'s, ranks by matchScore and returns each member\'s matched interest pairs. priority: TEACHING_MATCH (member can teach a subject the viewer wants to learn) > STRONG_MATCH > GENERAL_MATCH. Blocked pairs, non-members and the caller are excluded. hasInterests is false when the caller has saved no interests or traits.',
+          'Interest-based member matching for the logged-in member. Compares the caller\'s free-text interests against every eligible member\'s interests, ranks by matchScore and returns each member\'s matched interest pairs. Only user_interests rows are compared — trait chips do not participate. priority: TEACHING_MATCH (member can teach a subject the viewer wants to learn) > STRONG_MATCH > GENERAL_MATCH. Blocked pairs, non-members and the caller are excluded. hasInterests is false when the caller has saved no interests.',
         operationId: 'matchMembers',
         security: [{ bearerAuth: [] }],
         parameters: [
@@ -592,7 +592,7 @@ export const openApiDocument = {
       get: {
         tags: ['discovery'],
         summary:
-          'Every eligible member scored by interest match — same engine as /members/matches but unfiltered: members sorted by matchPercentage DESC (0–100), members with no matching or no interests score 0 and appear last (priority null). Blocked pairs, non-members and the caller are excluded. hasInterests is false when the caller has saved no interests or traits — everyone then scores 0.',
+          'Every eligible member scored by interest match — same engine as /members/matches but unfiltered: members sorted by matchPercentage DESC (0–100), members with no matching or no interests score 0 and appear last (priority null). Only user_interests rows are compared — trait chips do not participate. Blocked pairs, non-members and the caller are excluded. hasInterests is false when the caller has saved no interests — everyone then scores 0.',
         operationId: 'matchedAllMembers',
         security: [{ bearerAuth: [] }],
         parameters: [

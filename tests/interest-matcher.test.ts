@@ -1,27 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import {
-  dedupeItems,
+  dedupeInterests,
   interestConcepts,
   normalizeInterest,
   scoreMember,
-  type InterestItem,
 } from '../src/services/interest-matcher.js';
 
-const i = (text: string): InterestItem => ({ text, fromTraits: false });
-const t = (text: string): InterestItem => ({ text, fromTraits: true });
-
-const viewer: InterestItem[] = [
-  i('I want to learn French'),
-  i('I want to travel to new places'),
-  i('I like hiking'),
-  i('I want to learn full stack development'),
-  i('I want to socialize with people and explore'),
+const viewer: string[] = [
+  'I want to learn French',
+  'I want to travel to new places',
+  'I like hiking',
+  'I want to learn full stack development',
+  'I want to socialize with people and explore',
 ];
 
 describe('scoreMember — requirement scenarios', () => {
   it('ranks a French tutor above a plain French enthusiast for a learner', () => {
-    const tutor = scoreMember(viewer, [i('I am a French tutor'), i('I teach French')]);
-    const fellow = scoreMember(viewer, [i('I want to learn French too')]);
+    const tutor = scoreMember(viewer, ['I am a French tutor', 'I teach French']);
+    const fellow = scoreMember(viewer, ['I want to learn French too']);
 
     expect(tutor).not.toBeNull();
     expect(tutor!.priority).toBe('TEACHING_MATCH');
@@ -35,18 +31,18 @@ describe('scoreMember — requirement scenarios', () => {
 
   it('ranks a programming teacher above a member without teaching intent', () => {
     const teacher = scoreMember(viewer, [
-      i('I am a full stack developer'),
-      i('I teach programming'),
-      i('I can guide people who want to learn full stack development'),
+      'I am a full stack developer',
+      'I teach programming',
+      'I can guide people who want to learn full stack development',
     ]);
-    const casual = scoreMember(viewer, [i('I am a full stack developer')]);
+    const casual = scoreMember(viewer, ['I am a full stack developer']);
 
     expect(teacher!.priority).toBe('TEACHING_MATCH');
     expect(teacher!.matchScore).toBeGreaterThan(casual!.matchScore);
   });
 
   it('matches travel interests between two members', () => {
-    const member = scoreMember(viewer, [i('I enjoy travelling and exploring new places')]);
+    const member = scoreMember(viewer, ['I enjoy travelling and exploring new places']);
 
     expect(member).not.toBeNull();
     expect(
@@ -59,7 +55,7 @@ describe('scoreMember — requirement scenarios', () => {
   });
 
   it('matches hiking interests between two members', () => {
-    const member = scoreMember(viewer, [i('Weekend hiking is my thing')]);
+    const member = scoreMember(viewer, ['Weekend hiking is my thing']);
 
     expect(member).not.toBeNull();
     expect(member!.matchedInterests).toContainEqual(
@@ -69,9 +65,9 @@ describe('scoreMember — requirement scenarios', () => {
 
   it('reflects multiple matching interests in count and score', () => {
     const member = scoreMember(viewer, [
-      i('I like hiking'),
-      i('I want to explore new places'),
-      i('I enjoy travelling'),
+      'I like hiking',
+      'I want to explore new places',
+      'I enjoy travelling',
     ]);
 
     expect(member).not.toBeNull();
@@ -79,27 +75,17 @@ describe('scoreMember — requirement scenarios', () => {
   });
 
   it('returns null for unrelated interests — member is excluded', () => {
-    const member = scoreMember(viewer, [i('I enjoy cooking'), i('I like watching movies')]);
+    const member = scoreMember(viewer, ['I enjoy cooking', 'I like watching movies']);
 
     expect(member).toBeNull();
   });
 
-  it('matches legacy trait chips but never above STRONG_MATCH', () => {
-    const viewerItems = [i('I need to go hiking')];
-    const member = scoreMember(viewerItems, [t('Hiking')]);
+  it('still produces TEACHING_MATCH only on real teach intent, not shared words', () => {
+    const teacher = scoreMember(['I want to learn French'], ['I am a French tutor']);
+    const sharer = scoreMember(['I want to learn French'], ['I love French']);
 
-    expect(member).not.toBeNull();
-    expect(member!.matchedInterests[0]!.matchType).toBe('STRONG_MATCH');
-  });
-
-  it('never upgrades a trait pair to TEACHING_MATCH', () => {
-    const member = scoreMember([t('non_smoker'), i('I want to learn French')], [
-      t('French Tutor'),
-      t('non_smoker'),
-    ]);
-
-    expect(member).not.toBeNull();
-    expect(member!.priority).not.toBe('TEACHING_MATCH');
+    expect(teacher!.priority).toBe('TEACHING_MATCH');
+    expect(sharer!.priority).toBe('STRONG_MATCH');
   });
 });
 
@@ -120,10 +106,9 @@ describe('normalizeInterest / interestConcepts', () => {
   });
 });
 
-describe('dedupeItems', () => {
+describe('dedupeInterests', () => {
   it('drops case-insensitive duplicates and empties', () => {
-    const items = dedupeItems([i('Hiking'), i(' hiking '), i('Travel'), t('travel')]);
-    expect(items).toHaveLength(2);
-    expect(items[0]!.fromTraits).toBe(false);
+    const items = dedupeInterests(['Hiking', ' hiking ', 'Travel', 'TRAVEL']);
+    expect(items).toEqual(['Hiking', 'Travel']);
   });
 });

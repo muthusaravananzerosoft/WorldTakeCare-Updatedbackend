@@ -123,7 +123,7 @@ describe('GET /api/v1/discovery/members/matches', () => {
     expect(res.body.data).toMatchObject({ members: [], hasInterests: false, total: 0 });
   });
 
-  it('falls back to viewer trait chips when no free-text interests exist', async () => {
+  it('does NOT match on trait chips — only free-text interests count', async () => {
     mockDb({
       viewerInterests: [],
       viewerOther: 'Hiking',
@@ -133,8 +133,7 @@ describe('GET /api/v1/discovery/members/matches', () => {
 
     const res = await request(app).get('/api/v1/discovery/members/matches').set(auth);
     expect(res.status).toBe(200);
-    expect(res.body.data.members).toHaveLength(1);
-    expect(res.body.data.members[0].priority).toBe('STRONG_MATCH');
+    expect(res.body.data).toMatchObject({ members: [], hasInterests: false, total: 0 });
   });
 });
 
