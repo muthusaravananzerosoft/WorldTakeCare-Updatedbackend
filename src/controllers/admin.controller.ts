@@ -4,6 +4,7 @@ import type { UserRole } from '../common/constants/auth.constants.js';
 import { adminService } from '../services/admin.service.js';
 import type {
   AdminContactQuery,
+  AdminInterestsQuery,
   AdminMembersQuery,
   AdminReportResolveBody,
   AdminReportsQuery,
@@ -109,5 +110,15 @@ export const adminController = {
   async deleteComment(req: Request, res: Response) {
     const { id } = params<IdParams>(res);
     sendSuccess(req, res, await adminService.deleteComment(req.user!, id));
+  },
+
+  async listMemberInterests(req: Request, res: Response) {
+    const { q } = query<AdminInterestsQuery>(res);
+    sendSuccess(req, res, await adminService.listMemberInterests(q, page(res)));
+  },
+
+  async deleteInterest(req: Request, res: Response) {
+    const { id } = params<IdParams>(res);
+    sendSuccess(req, res, await adminService.deleteInterest(req.user!, id));
   },
 };

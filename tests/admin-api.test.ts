@@ -30,6 +30,9 @@ describe('/api/v1/admin auth + role gate', () => {
     ['delete', '/api/v1/admin/contact-messages/3'],
     ['get', '/api/v1/admin/reports'],
     ['post', '/api/v1/admin/reports/2/resolve'],
+    ['get', '/api/v1/admin/interests'],
+    ['delete', '/api/v1/admin/interests/9'],
+    ['post', '/api/v1/admin/interests/9/delete'],
     ['delete', '/api/v1/admin/posts/9'],
     ['delete', '/api/v1/admin/comments/9'],
   ] as const)('%s %s requires a Bearer token', async (method, path) => {

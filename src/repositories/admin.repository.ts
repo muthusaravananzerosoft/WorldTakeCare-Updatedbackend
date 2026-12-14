@@ -3,6 +3,7 @@ import { databaseClient } from '../database/client.js';
 import type { AccountStatus } from '../entities/auth.types.js';
 import type {
   AdminAuditEntry,
+  AdminInterestMember,
   AdminMemberDetail,
   AdminMemberRow,
   AdminStats,
@@ -29,6 +30,17 @@ export interface AdminRepository {
   audit(adminId: number, action: string, targetUserId: number, detail?: string | null): Promise<void>;
   /** Post id behind a report — needed before remove_content can delete it. */
   findReportPostId(reportId: number): Promise<number | null>;
+}
+
+export interface InterestAdminRepository {
+  /** Members who have ≥1 saved interest, paginated, each with their interest rows. */
+  findMemberInterestPage(
+    q: string | undefined,
+    request: PageRequest,
+  ): Promise<Page<AdminInterestMember>>;
+  /** The interest row + owner — read before delete so the audit keeps the text. */
+  findInterest(id: number): Promise<{ id: number; userId: number; interest: string } | null>;
+  deleteInterest(id: number): Promise<boolean>;
 }
 
 export interface ContactMessageRepository {
@@ -354,6 +366,97 @@ export const contactMessageRepository: ContactMessageRepository = {
 
   async remove(id) {
     const r = await databaseClient.execute('DELETE FROM contact_messages WHERE msg_id = ?', [id]);
+    return r.affectedRows > 0;
+  },
+};
+
+interface InterestOwnerRow {
+  use_id: number;
+  fname: string;
+  lname: string;
+  email: string;
+  profile_img: string | null;
+}
+
+interface InterestRow {
+  id: number | string;
+  user_id: number | string;
+  interest: string;
+  created_at: Date | string;
+}
+
+/**
+ * Member-wise interest moderation — pages members who actually saved
+ * interests, then pulls their rows in one batch query (no N+1).
+ */
+export const interestAdminRepository: InterestAdminRepository = {
+  async findMemberInterestPage(q, { page, pageSize }) {
+    const hasInterests = 'u.use_id IN (SELECT user_id FROM user_interests)';
+    const like = q ? `%${q}%` : null;
+    const where = like
+      ? `${hasInterests} AND (u.fname LIKE ? OR u.lname LIKE ? OR u.email LIKE ?
+          OR u.use_id IN (SELECT user_id FROM user_interests WHERE interest LIKE ?))`
+      : hasInterests;
+    const params = like ? [like, like, like, like] : [];
+
+    const [members, totalItems] = await Promise.all([
+      databaseClient.query<InterestOwnerRow>(
+        `SELECT u.use_id, u.fname, u.lname, u.email, u.profile_img
+         FROM \`user\` u WHERE ${where}
+         ORDER BY u.use_id DESC LIMIT ? OFFSET ?`,
+        [...params, pageSize, (page - 1) * pageSize],
+      ),
+      count(`SELECT COUNT(*) AS total FROM \`user\` u WHERE ${where}`, params),
+    ]);
+
+    if (!members.length) return { items: [], page, pageSize, totalItems };
+
+    const ids = members.map((m) => m.use_id);
+    const rows = await databaseClient.query<InterestRow>(
+      `SELECT id, user_id, interest, created_at FROM user_interests
+       WHERE user_id IN (${ids.map(() => '?').join(',')}) ORDER BY id ASC`,
+      ids,
+    );
+
+    const byUser = new Map<number, InterestRow[]>();
+    for (const row of rows) {
+      const list = byUser.get(Number(row.user_id)) ?? [];
+      list.push(row);
+      byUser.set(Number(row.user_id), list);
+    }
+
+    return {
+      items: members.map((m) => ({
+        member: {
+          id: m.use_id,
+          firstName: m.fname,
+          lastName: m.lname,
+          email: m.email,
+          profileImage: m.profile_img || null,
+        },
+        interests: (byUser.get(m.use_id) ?? []).map((r) => ({
+          id: Number(r.id),
+          text: r.interest,
+          createdAt: new Date(r.created_at).toISOString(),
+        })),
+      })),
+      page,
+      pageSize,
+      totalItems,
+    };
+  },
+
+  async findInterest(id) {
+    const rows = await databaseClient.query<Pick<InterestRow, 'id' | 'user_id' | 'interest'>>(
+      'SELECT id, user_id, interest FROM user_interests WHERE id = ? LIMIT 1',
+      [id],
+    );
+    const row = rows[0];
+    return row ? { id: Number(row.id), userId: Number(row.user_id), interest: row.interest } : null;
+  },
+
+  async deleteInterest(id) {
+    const r = await databaseClient.execute('DELETE FROM user_interests WHERE id = ?', [id]);
     return r.affectedRows > 0;
   },
 };

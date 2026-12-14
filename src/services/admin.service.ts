@@ -7,8 +7,10 @@ import type { Page, PageRequest } from '../repositories/repository.interface.js'
 import {
   adminRepository,
   contactMessageRepository,
+  interestAdminRepository,
   type AdminRepository,
   type ContactMessageRepository,
+  type InterestAdminRepository,
   type MemberFilters,
 } from '../repositories/admin.repository.js';
 import {
@@ -26,6 +28,7 @@ export interface AdminServiceDeps {
   tokens: TokenRepository;
   comments: CommentRepository;
   posts: PostService;
+  interests: InterestAdminRepository;
   isOnline: (userId: number) => boolean;
   onlineCount: () => number;
 }
@@ -41,9 +44,10 @@ const notFoundMember = () => AppError.notFound('Member not found');
 const notFoundMessage = () => AppError.notFound('Contact message not found');
 const notFoundReport = () => AppError.notFound('Report not found');
 const notFoundComment = () => AppError.notFound('Comment not found');
+const notFoundInterest = () => AppError.notFound('Interest not found');
 
 export function createAdminService(deps: AdminServiceDeps) {
-  const { admin, contactMessages, tokens, comments, posts, isOnline, onlineCount } = deps;
+  const { admin, contactMessages, tokens, comments, posts, interests, isOnline, onlineCount } = deps;
 
   async function requireMember(id: number) {
     const member = await admin.findMemberDetail(id);
@@ -192,6 +196,20 @@ export function createAdminService(deps: AdminServiceDeps) {
       await posts.deleteComment(comment.postId, commentId, actor);
       return { deleted: true };
     },
+
+    async listMemberInterests(q: string | undefined, request: PageRequest) {
+      const result = await interests.findMemberInterestPage(q, request);
+      return { members: result.items, ...pageMeta(result) };
+    },
+
+    /** Remove one interest from one member — e.g. a harmful entry, others stay. */
+    async deleteInterest(actor: AuthUser, interestId: number) {
+      const row = await interests.findInterest(interestId);
+      if (!row) throw notFoundInterest();
+      await interests.deleteInterest(interestId);
+      await audit(actor.id, 'interest_delete', row.userId, `interest: "${row.interest}"`);
+      return { deleted: true };
+    },
   };
 }
 
@@ -203,6 +221,7 @@ export const adminService = createAdminService({
   tokens: tokenRepository,
   comments: commentRepository,
   posts: postService,
+  interests: interestAdminRepository,
   isOnline: (id) => presenceService.isOnline(id),
   onlineCount: () => presenceService.onlineCount(),
 });

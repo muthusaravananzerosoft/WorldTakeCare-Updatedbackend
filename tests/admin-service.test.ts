@@ -7,6 +7,7 @@ import type {
 import type {
   AdminRepository,
   ContactMessageRepository,
+  InterestAdminRepository,
   MemberFilters,
 } from '../src/repositories/admin.repository.js';
 import type { TokenRepository } from '../src/repositories/token.repository.js';
@@ -148,6 +149,31 @@ function fakePostService() {
   return { posts, deleted, statuses };
 }
 
+function fakeInterestsRepo(rows = new Map([[7, { id: 7, userId: 42, interest: 'harmful text' }]])) {
+  const deleted: number[] = [];
+  const repo: InterestAdminRepository = {
+    findMemberInterestPage: vi.fn(async (_q, r) => ({
+      items: [
+        {
+          member: { id: 42, firstName: 'Meena', lastName: 'S', email: 'meena@example.com', profileImage: null },
+          interests: [{ id: 7, text: 'harmful text', createdAt: 'x' }],
+        },
+      ],
+      page: r.page,
+      pageSize: r.pageSize,
+      totalItems: 1,
+    })),
+    findInterest: vi.fn(async (id) => rows.get(id) ?? null),
+    deleteInterest: vi.fn(async (id) => {
+      if (!rows.has(id)) return false;
+      rows.delete(id);
+      deleted.push(id);
+      return true;
+    }),
+  };
+  return { repo, deleted };
+}
+
 function makeService(
   members = new Map([[42, member()]]),
   overrides: Partial<Parameters<typeof createAdminService>[0]> = {},
@@ -156,6 +182,7 @@ function makeService(
   const { repo: contactRepo, rows } = fakeContactRepo();
   const { tokens, revoked } = fakeTokens();
   const { posts, deleted, statuses } = fakePostService();
+  const { repo: interestRepo, deleted: deletedInterests } = fakeInterestsRepo();
   const comments = {
     findById: vi.fn(async () => ({ id: 9, postId: 55, isDeleted: false })),
   } as unknown as CommentRepository;
@@ -165,11 +192,12 @@ function makeService(
     tokens,
     comments,
     posts,
+    interests: interestRepo,
     isOnline: () => false,
     onlineCount: () => 4,
     ...overrides,
   });
-  return { svc, audits, revoked, deleted, statuses, repo, contactRepo, rows };
+  return { svc, audits, revoked, deleted, statuses, repo, contactRepo, rows, deletedInterests };
 }
 
 describe('adminService stats + members', () => {
@@ -296,5 +324,29 @@ describe('adminService moderation', () => {
   it('admin delete comment looks up the post id first', async () => {
     const { svc } = makeService();
     expect(await svc.deleteComment(ADMIN, 9)).toMatchObject({ deleted: true });
+  });
+});
+
+describe('adminService interests', () => {
+  it('lists member interests with pagination meta', async () => {
+    const { svc } = makeService();
+    const res = await svc.listMemberInterests(undefined, { page: 1, pageSize: 20 });
+    expect(res.members).toHaveLength(1);
+    expect(res.members[0]?.interests[0]).toMatchObject({ id: 7, text: 'harmful text' });
+    expect(res.total).toBe(1);
+  });
+
+  it('deletes one interest and audits the removed text', async () => {
+    const { svc, audits, deletedInterests } = makeService();
+    expect(await svc.deleteInterest(ADMIN, 7)).toMatchObject({ deleted: true });
+    expect(deletedInterests).toEqual([7]);
+    expect(audits).toEqual([
+      { adminId: 1, action: 'interest_delete', targetId: 42, detail: 'interest: "harmful text"' },
+    ]);
+  });
+
+  it('404s deleting an unknown interest', async () => {
+    const { svc } = makeService();
+    await expect(svc.deleteInterest(ADMIN, 999)).rejects.toMatchObject({ statusCode: 404 });
   });
 });

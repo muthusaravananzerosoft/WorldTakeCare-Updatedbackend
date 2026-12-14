@@ -2154,6 +2154,41 @@ export const openApiDocument = {
         },
       },
     },
+    '/admin/interests': {
+      get: {
+        tags: ['admin'],
+        summary:
+          'Member-wise list of saved free-text interests for moderation — only members who have at least one interest. ?q searches member name/email or interest text. Paginated.',
+        operationId: 'adminListMemberInterests',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'q', in: 'query', schema: { type: 'string', maxLength: 100 } },
+          { name: 'page', in: 'query', schema: { type: 'integer', default: 1 } },
+          { name: 'limit', in: 'query', schema: { type: 'integer', default: 20, maximum: 50 } },
+        ],
+        responses: {
+          '200': {
+            description:
+              '{ members: [{ member: { id, firstName, lastName, email, profileImage }, interests: [{ id, text, createdAt }] }], page, limit, total, totalPages }',
+          },
+          '403': { description: 'Not an admin' },
+        },
+      },
+    },
+    '/admin/interests/{id}': {
+      delete: {
+        tags: ['admin'],
+        summary:
+          'Remove one interest from one member (e.g. a harmful entry) — other interests stay. Audited. POST /admin/interests/{id}/delete works on hosts that block DELETE.',
+        operationId: 'adminDeleteInterest',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        responses: {
+          '200': { description: '{ deleted: true }' },
+          '404': { description: 'Interest not found' },
+        },
+      },
+    },
     '/admin/members/{id}/suspend': {
       post: {
         tags: ['admin'],
