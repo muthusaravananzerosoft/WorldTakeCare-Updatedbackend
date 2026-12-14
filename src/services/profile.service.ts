@@ -796,12 +796,13 @@ export function createProfileService(deps: ProfileServiceDeps) {
      */
     async matchedAllMembers(
       viewerId: number,
+      filters: MemberDiscoveryFilters,
       page: number,
       limit: number,
     ): Promise<ScoredMemberPage> {
       const [viewerInterests, candidates] = await Promise.all([
         profiles.findInterests(viewerId),
-        profiles.findMatchCandidates(viewerId),
+        profiles.findMatchCandidates(viewerId, filters),
       ]);
 
       const viewerItems = dedupeInterests(viewerInterests);
@@ -828,10 +829,11 @@ export function createProfileService(deps: ProfileServiceDeps) {
           return { row, match, interests: memberInterests };
         })
         .sort(
+          // Stable sort — equal scores keep the SQL ORDER BY (filters.sort),
+          // so e.g. "newest" orders all the 0% members by newest first.
           (a, b) =>
             (b.match?.matchScore ?? 0) - (a.match?.matchScore ?? 0) ||
-            (b.match?.matchedInterestsCount ?? 0) - (a.match?.matchedInterestsCount ?? 0) ||
-            Number(a.row.use_id) - Number(b.row.use_id),
+            (b.match?.matchedInterestsCount ?? 0) - (a.match?.matchedInterestsCount ?? 0),
         );
 
       const total = scored.length;

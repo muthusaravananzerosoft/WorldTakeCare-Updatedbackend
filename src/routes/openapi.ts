@@ -487,7 +487,13 @@ export const openApiDocument = {
           'Search active, visible Member profiles only. Recommended profile completeness order is the default. Optional Bearer auth: each card\'s isFavorite reflects the caller.',
         operationId: 'discoverMembers',
         parameters: [
-          { name: 'q', in: 'query', schema: { type: 'string', minLength: 1, maxLength: 80 } },
+          {
+            name: 'q',
+            in: 'query',
+            schema: { type: 'string', minLength: 1, maxLength: 80 },
+            description:
+              'Matches member name (phrase) OR their free-text interests — every word of 2+ characters must appear in the member\'s interests, e.g. "french tutor", "learn french", "trekking".',
+          },
           { name: 'ageMin', in: 'query', schema: { type: 'integer', minimum: 18, maximum: 99 } },
           { name: 'ageMax', in: 'query', schema: { type: 'integer', minimum: 18, maximum: 99 } },
           { name: 'gender', in: 'query', schema: { type: 'string', enum: ['male', 'female'] } },
@@ -592,7 +598,7 @@ export const openApiDocument = {
       get: {
         tags: ['discovery'],
         summary:
-          'Every eligible member scored by interest match — same engine as /members/matches but unfiltered: members sorted by matchPercentage DESC (0–100), members with no matching or no interests score 0 and appear last (priority null). Only user_interests rows are compared — trait chips do not participate. Blocked pairs, non-members and the caller are excluded. hasInterests is false when the caller has saved no interests — everyone then scores 0.',
+          'Every eligible member scored by interest match — same engine as /members/matches but unfiltered: members sorted by matchPercentage DESC (0–100), members with no matching or no interests score 0 and appear last (priority null). Accepts the same filters as GET /discovery/members (q, ageMin/ageMax, gender, countryCode/stateId/city, language, lookingToMeet, maritalStatus, raceId, religionId, trait); sort orders members whose score is equal — matched members still come first. Only user_interests rows are compared — trait chips do not participate. Blocked pairs, non-members and the caller are excluded. hasInterests is false when the caller has saved no interests — everyone then scores 0.',
         operationId: 'matchedAllMembers',
         security: [{ bearerAuth: [] }],
         parameters: [
@@ -605,6 +611,13 @@ export const openApiDocument = {
             name: 'limit',
             in: 'query',
             schema: { type: 'integer', minimum: 1, maximum: 50, default: 15 },
+          },
+          {
+            name: 'q / ageMin / ageMax / gender / countryCode / stateId / city / language / lookingToMeet / maritalStatus / raceId / religionId / trait / sort',
+            in: 'query',
+            schema: { type: 'string' },
+            description:
+              'Same filters as GET /discovery/members — see that endpoint for details. sort only orders members with equal matchPercentage.',
           },
         ],
         responses: {

@@ -58,3 +58,10 @@ export const memberMatchQuerySchema = z.object({
   page: z.coerce.number().int().min(1).max(1_000_000).default(1),
   limit: z.coerce.number().int().min(1).max(50).default(15),
 });
+
+/**
+ * GET /discovery/members/matched-all — same filter surface as the member
+ * discovery list. `sort` orders the members whose matchPercentage is equal
+ * (all 0% members included); scoring order always comes first.
+ */
+export const memberMatchedAllQuerySchema = memberDiscoveryQuerySchema;

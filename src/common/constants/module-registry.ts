@@ -130,7 +130,7 @@ export const MODULES = [
     basePath: '/discovery',
     status: 'implemented',
     summary:
-      'Public member discovery listing with name, age, gender, location, language and profile-preference filters, stable sorting and pagination. GET /discovery/members/matches returns only interest-matched members; GET /discovery/members/matched-all lists every eligible member with matchPercentage 0–100, highest first. Both compare free-text user_interests only (teach/learn intent boosts TEACHING_MATCH); legacy trait chips do not participate. Other legacy discovery lists remain planned; homepage newest members remains GET /users/newest.',
+      'Public member discovery listing with keyword (member name or interest phrases — every 2+ char word must appear in the member\'s interests), age, gender, location, language and profile-preference filters, stable sorting and pagination. GET /discovery/members/matches returns only interest-matched members; GET /discovery/members/matched-all lists every eligible member with matchPercentage 0–100, highest first, and accepts the same discovery filters (sort orders equal-score members). Both compare free-text user_interests only (teach/learn intent boosts TEACHING_MATCH); legacy trait chips do not participate. Other legacy discovery lists remain planned; homepage newest members remains GET /users/newest.',
     legacyFiles: [
       'search.php',
       'search-check.php',
