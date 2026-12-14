@@ -241,4 +241,17 @@ describe('GET /api/v1/discovery/members/matched-all', () => {
     // "amrita" is also a candidate interest keyword — single EXISTS branch.
     expect(params).toEqual(expect.arrayContaining(['%amrita%']));
   });
+
+  it('typing "tourist guide" also matches members carrying the tourist_guide trait badge', async () => {
+    const spy = mockDb({ viewerInterests: ['x'], candidates: [candidateRow()], memberInterests: [] });
+
+    const res = await request(app)
+      .get('/api/v1/discovery/members/matched-all?q=tourist%20guide')
+      .set(auth);
+
+    expect(res.status).toBe(200);
+    const candidatesCall = spy.mock.calls.find(([sql]) => String(sql).includes('user_blocks'));
+    const [sql] = candidatesCall as [string, unknown[]];
+    expect(String(sql)).toContain(`FIND_IN_SET('tourist_guide', u.other)`);
+  });
 });

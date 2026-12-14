@@ -227,6 +227,12 @@ function containsPattern(value: string): string {
   return `%${value.replace(/[!%_]/g, '!$&')}%`;
 }
 
+/** Search words that also match members carrying the tourist_guide trait badge. */
+const GUIDE_SEARCH_WORDS = new Set([
+  'guide', 'guides', 'guided', 'guiding', 'guidebook',
+  'tour', 'tours', 'tourist', 'tourists', 'tourism', 'tourguide', 'tourguides',
+]);
+
 /**
  * Member-role clause shared by discovery and the public detail view —
  * role column wins; legacy rows may have role NULL so fall back to the
@@ -276,8 +282,14 @@ function discoveryWhere(filters: MemberDiscoveryFilters) {
       .split(/\s+/)
       .filter((t) => t.length >= 2)
       .slice(0, 8);
+    // "guide"/"tour"/"tourist" keywords also surface members carrying the
+    // tourist_guide trait badge — they're excluded from interest matching
+    // but this is search, not scoring.
+    const guideBranch = tokens.some((t) => GUIDE_SEARCH_WORDS.has(t))
+      ? ` OR FIND_IN_SET('tourist_guide', u.other)`
+      : '';
     const interestBranch = tokens.length
-      ? ` OR ${tokens
+      ? ` OR (${tokens
           .map(
             () => `EXISTS (
               SELECT 1 FROM user_interests ui
@@ -285,12 +297,12 @@ function discoveryWhere(filters: MemberDiscoveryFilters) {
                  AND ui.normalized LIKE ? ESCAPE '!'
             )`,
           )
-          .join(' AND ')}`
+          .join(' AND ')})`
       : '';
     where.push(`(
       LOWER(u.fname) LIKE LOWER(?) ESCAPE '!' OR
       LOWER(u.lname) LIKE LOWER(?) ESCAPE '!' OR
-      LOWER(CONCAT(u.fname, ' ', u.lname)) LIKE LOWER(?) ESCAPE '!'${interestBranch}
+      LOWER(CONCAT(u.fname, ' ', u.lname)) LIKE LOWER(?) ESCAPE '!'${interestBranch}${guideBranch}
     )`);
     params.push(pattern, pattern, pattern, ...tokens.map(containsPattern));
   }

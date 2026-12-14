@@ -334,8 +334,15 @@ function publicWhere(f: GuideListFilters): { where: string; params: SqlParam[] }
 
   if (f.q) {
     const like = `%${f.q}%`;
-    where.push('(u.fname LIKE ? OR u.lname LIKE ? OR p.base_city LIKE ? OR co.name LIKE ?)');
-    params.push(like, like, like, like);
+    // Keywords also hit headline/specialties/areas/languages so searches like
+    // "tourist guide" or "trekking" surface relevant guides. JSON columns use
+    // utf8mb4_bin (case-sensitive), so LOWER both sides before LIKE.
+    where.push(`(u.fname LIKE ? OR u.lname LIKE ? OR p.base_city LIKE ? OR co.name LIKE ?
+      OR p.headline LIKE ?
+      OR LOWER(CAST(p.specialties AS CHAR)) LIKE LOWER(?)
+      OR LOWER(CAST(p.guiding_areas AS CHAR)) LIKE LOWER(?)
+      OR LOWER(CAST(p.languages AS CHAR)) LIKE LOWER(?))`);
+    params.push(like, like, like, like, like, like, like, like);
   }
   if (f.language) {
     where.push(`JSON_CONTAINS(p.languages, JSON_QUOTE(?))`);

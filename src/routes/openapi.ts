@@ -1579,7 +1579,7 @@ export const openApiDocument = {
         summary: 'Public guide directory — published profiles only. Optional Bearer auth: isFavorite reflects the caller.',
         operationId: 'listGuides',
         parameters: [
-          { name: 'q', in: 'query', schema: { type: 'string', maxLength: 80 }, description: 'Name, city or country search' },
+          { name: 'q', in: 'query', schema: { type: 'string', maxLength: 80 }, description: 'Searches guide name, base city, country, headline, specialties, guiding areas and languages' },
           { name: 'language', in: 'query', schema: { type: 'string', maxLength: 60 } },
           { name: 'specialty', in: 'query', schema: { type: 'string', maxLength: 60 } },
           { name: 'maxHourlyRate', in: 'query', schema: { type: 'number', minimum: 0 }, description: 'Requires currency' },
