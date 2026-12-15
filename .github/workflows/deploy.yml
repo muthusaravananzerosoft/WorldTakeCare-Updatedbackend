@@ -1,42 +1,26 @@
-# Deploy the WorldTaker API to MilesWeb cPanel (Passenger / "Setup Node.js App").
-# APP_PATH = /home/uqdggrqf/public_html/dev/WorldTaker/Api  (the API folder inside the frontend web root).
-# Everything this workflow does on the server stays inside APP_PATH; the static frontend around it is untouched.
-#
-#   push to main  ->  npm ci -> npm run verify (typecheck, lint, tests, build)
-#                 ->  tar.gz of dist/ server.cjs package*.json .nvmrc
-#                 ->  scp to the server -> swap dist (old one kept as dist.prev)
-#                 ->  npm ci --omit=dev inside the cPanel nodevenv -> touch tmp/restart.txt
-#
-# Database migrations are NOT run here — apply database/migrations/*.sql by hand.
-# Secrets / setup / rollback: documentation/deployment-ci.md
-name: Deploy API
+
+name: WorldTaker Backend Deployment
 
 on:
   push:
-    branches: [main]
+    branches:
+      - main
   workflow_dispatch:
 
-# One deploy at a time. A newer push waits for the running deploy instead of cancelling it
-# (cancelling halfway through an extract/npm install would leave the server half-updated).
 concurrency:
-  group: deploy-api
+  group: worldtaker-production-deployment
   cancel-in-progress: false
 
-permissions:
-  contents: read
-
-env:
-  HEALTH_URL: ${{ vars.API_HEALTH_URL || 'https://api.worldtaker.zerosoft.in/api/v1/health' }}
-
 jobs:
-  deploy:
+  build:
+    name: Build and Verify Backend
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+
     steps:
-      - name: Check out
+      - name: Checkout source code
         uses: actions/checkout@v4
 
-      - name: Set up Node 24
+      - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -45,138 +29,135 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      # typecheck + lint + tests + build. Any failure stops the workflow: nothing is deployed.
-      - name: Verify (typecheck, lint, test, build)
+      - name: Verify and build
         run: npm run verify
 
-      - name: Package release
-        run: |
-          set -euo pipefail
-          test -f dist/server.js || { echo "dist/server.js missing after build"; exit 1; }
-          files="dist server.cjs package.json package-lock.json"
-          if [ -f .nvmrc ]; then files="$files .nvmrc"; fi
-          tar -czf "$RUNNER_TEMP/api-release.tar.gz" $files
-          ls -lh "$RUNNER_TEMP/api-release.tar.gz"
-          tar -tzf "$RUNNER_TEMP/api-release.tar.gz" | grep -E '(^|/)\.env' && { echo "refusing to ship an .env file"; exit 1; } || true
+      - name: Upload production build
+        uses: actions/upload-artifact@v4
+        with:
+          name: worldtaker-dist
+          path: dist/
+          if-no-files-found: error
 
-      - name: Configure SSH
-        env:
-          SSH_KEY: ${{ secrets.SSH_KEY }}
-          SSH_HOST: ${{ secrets.SSH_HOST }}
-          SSH_PORT: ${{ secrets.SSH_PORT }}
-        run: |
-          set -euo pipefail
-          install -m 700 -d ~/.ssh
-          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
-          chmod 600 ~/.ssh/deploy_key
-          ssh-keyscan -p "$SSH_PORT" -H "$SSH_HOST" >> ~/.ssh/known_hosts
-          chmod 644 ~/.ssh/known_hosts
+  deploy-staging:
+    name: Deploy Build to Staging
+    needs: build
+    runs-on: ubuntu-latest
 
-      - name: Upload release
-        env:
-          SSH_HOST: ${{ secrets.SSH_HOST }}
-          SSH_USER: ${{ secrets.SSH_USER }}
-          SSH_PORT: ${{ secrets.SSH_PORT }}
-        run: |
-          set -euo pipefail
-          # Lands in the SSH user's home directory (relative path); removed by the deploy script.
-          scp -P "$SSH_PORT" -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
-            "$RUNNER_TEMP/api-release.tar.gz" \
-            "$SSH_USER@$SSH_HOST:worldtaker-api-release-${GITHUB_RUN_ID}.tar.gz"
+    steps:
+      - name: Download production build
+        uses: actions/download-artifact@v4
+        with:
+          name: worldtaker-dist
+          path: dist/
 
-      - name: Deploy on server
-        env:
-          SSH_HOST: ${{ secrets.SSH_HOST }}
-          SSH_USER: ${{ secrets.SSH_USER }}
-          SSH_PORT: ${{ secrets.SSH_PORT }}
-          APP_PATH: ${{ secrets.APP_PATH }}
-        run: |
-          set -euo pipefail
-          ssh -p "$SSH_PORT" -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
-            "$SSH_USER@$SSH_HOST" bash -s -- "$APP_PATH" "worldtaker-api-release-${GITHUB_RUN_ID}.tar.gz" <<'REMOTE'
-          set -euo pipefail
-          APP_PATH="${1%/}"
-          ARCHIVE="$HOME/$2"
-          cd "$APP_PATH"
-          trap 'rm -f "$ARCHIVE"' EXIT
+      - name: Prepare staging directory
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.CPANEL_HOST }}
+          username: ${{ secrets.CPANEL_USERNAME }}
+          key: ${{ secrets.CPANEL_SSH_KEY }}
+          port: ${{ secrets.CPANEL_PORT }}
+          script: |
+            mkdir -p /home/uqdggrqf/deploy-staging/WorldTaker/dist
 
-          # cPanel nodevenv: $HOME/nodevenv/<app root relative to home>/24/bin/activate
-          case "$APP_PATH" in
-            "$HOME"/*) REL="${APP_PATH#"$HOME"/}" ;;
-            *) echo "APP_PATH ($APP_PATH) must be inside $HOME"; exit 1 ;;
-          esac
-          # Expected for APP_PATH=/home/uqdggrqf/public_html/dev/WorldTaker/Api:
-          #   $HOME/nodevenv/public_html/dev/WorldTaker/Api/24/bin/activate
-          # If the version folder is not "24", use the highest version folder that has bin/activate.
-          ACTIVATE="$HOME/nodevenv/$REL/24/bin/activate"
-          if [ ! -f "$ACTIVATE" ]; then
-            ACTIVATE=""
-            best=""
-            for cand in "$HOME/nodevenv/$REL"/*/bin/activate; do
-              [ -f "$cand" ] || continue
-              ver="$(basename "$(dirname "$(dirname "$cand")")")"
-              if [ -z "$best" ] || [ "$(printf '%s\n%s\n' "$best" "$ver" | sort -V | tail -n 1)" = "$ver" ]; then
-                best="$ver"
-                ACTIVATE="$cand"
-              fi
-            done
-            if [ -z "$ACTIVATE" ]; then
-              echo "Node venv not found under $HOME/nodevenv/$REL/ (looked for 24/bin/activate and */bin/activate)."
-              echo "Create/check the app in cPanel > Setup Node.js App (Node 24), application root: $REL"
+      - name: Transfer build to staging
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.CPANEL_HOST }}
+          username: ${{ secrets.CPANEL_USERNAME }}
+          key: ${{ secrets.CPANEL_SSH_KEY }}
+          port: ${{ secrets.CPANEL_PORT }}
+          source: "dist/**"
+          target: "/home/uqdggrqf/deploy-staging/WorldTaker/"
+          overwrite: true
+
+      - name: Verify staging files
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.CPANEL_HOST }}
+          username: ${{ secrets.CPANEL_USERNAME }}
+          key: ${{ secrets.CPANEL_SSH_KEY }}
+          port: ${{ secrets.CPANEL_PORT }}
+          script: |
+            test -f /home/uqdggrqf/deploy-staging/WorldTaker/dist/server.js
+            echo "Staging build verified"
+
+  deploy-production:
+    name: Deploy Build to Production
+    needs: deploy-staging
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download production build
+        uses: actions/download-artifact@v4
+        with:
+          name: worldtaker-dist
+          path: dist/
+
+      - name: Prepare production release directory
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.CPANEL_HOST }}
+          username: ${{ secrets.CPANEL_USERNAME }}
+          key: ${{ secrets.CPANEL_SSH_KEY }}
+          port: ${{ secrets.CPANEL_PORT }}
+          script: |
+            mkdir -p /home/uqdggrqf/deploy-staging/releases/${{ github.sha }}
+
+      - name: Transfer build to production release directory
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.CPANEL_HOST }}
+          username: ${{ secrets.CPANEL_USERNAME }}
+          key: ${{ secrets.CPANEL_SSH_KEY }}
+          port: ${{ secrets.CPANEL_PORT }}
+          source: "dist/**"
+          target: "/home/uqdggrqf/deploy-staging/releases/${{ github.sha }}/"
+          overwrite: true
+
+      - name: Backup and deploy production build
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.CPANEL_HOST }}
+          username: ${{ secrets.CPANEL_USERNAME }}
+          key: ${{ secrets.CPANEL_SSH_KEY }}
+          port: ${{ secrets.CPANEL_PORT }}
+          script: |
+            set -eu
+
+            PROD="/home/uqdggrqf/public_html/dev/WorldTaker/Api"
+            RELEASE="/home/uqdggrqf/deploy-staging/releases/${{ github.sha }}"
+            BACKUPS="/home/uqdggrqf/deploy-backups/WorldTaker"
+
+            echo "Checking production configuration..."
+
+            test -f "$PROD/.env"
+            test -f "$PROD/server.cjs"
+            test -f "$RELEASE/dist/server.js"
+
+            mkdir -p "$BACKUPS"
+
+            BACKUP="$BACKUPS/dist-$(date +%Y%m%d-%H%M%S)"
+
+            echo "Backing up current production build..."
+
+            mv "$PROD/dist" "$BACKUP"
+
+            echo "Deploying new build..."
+
+            if mv "$RELEASE/dist" "$PROD/dist"; then
+              echo "New build installed."
+            else
+              echo "Deployment failed. Restoring previous build..."
+              mv "$BACKUP" "$PROD/dist"
               exit 1
             fi
-            echo "Node 24 venv not found; using $ACTIVATE instead."
-          fi
-          [ -f "$ARCHIVE" ] || { echo "Release archive not found: $ARCHIVE"; exit 1; }
 
-          # 1. Back up the current build (dist.prev, plus package files so a rollback matches).
-          rm -rf dist.prev
-          [ -d dist ] && mv dist dist.prev
-          [ -f package.json ] && cp -p package.json package.json.prev
-          [ -f package-lock.json ] && cp -p package-lock.json package-lock.json.prev
+            echo "Restarting Passenger application..."
 
-          # 2. Extract: dist/ is replaced cleanly; .env, uploads/, tmp/ and node_modules are never touched.
-          rollback() {
-            echo "Deploy failed - restoring previous dist"
-            rm -rf dist
-            [ -d dist.prev ] && mv dist.prev dist
-            [ -f package.json.prev ] && cp -p package.json.prev package.json
-            [ -f package-lock.json.prev ] && cp -p package-lock.json.prev package-lock.json
-            true
-          }
-          trap 'rc=$?; [ $rc -ne 0 ] && rollback; rm -f "$ARCHIVE"; exit $rc' EXIT
-          tar -xzf "$ARCHIVE" -C "$APP_PATH"
-          [ -f dist/server.js ] || { echo "dist/server.js missing after extract"; exit 1; }
+            mkdir -p "$PROD/tmp"
+            touch "$PROD/tmp/restart.txt"
 
-          # 3. Production dependencies inside the cPanel Node 24 virtualenv.
-          set +u
-          # shellcheck disable=SC1090
-          source "$ACTIVATE"
-          set -u
-          echo "node $(node -v), npm $(npm -v)"
-          if [ -L node_modules ]; then
-            # cPanel links node_modules -> nodevenv/.../lib/node_modules. `npm ci` would replace that
-            # link with a real folder, so update in place instead.
-            npm install --omit=dev --no-audit --no-fund
-          else
-            npm ci --omit=dev --no-audit --no-fund || npm install --omit=dev --no-audit --no-fund
-          fi
-
-          # 4. Ask Passenger to restart the app.
-          mkdir -p tmp
-          touch tmp/restart.txt
-          echo "Deployed. Previous build kept in $APP_PATH/dist.prev"
-          REMOTE
-
-      - name: Health check
-        run: |
-          set -u
-          sleep 10
-          curl --fail --silent --show-error \
-            --retry 12 --retry-delay 10 --retry-all-errors --retry-connrefused \
-            --max-time 30 "$HEALTH_URL"
-          echo
-
-      - name: Remove SSH key
-        if: always()
-        run: rm -f ~/.ssh/deploy_key
+            echo "Production deployment completed."
+            echo "Previous build backup: $BACKUP"
