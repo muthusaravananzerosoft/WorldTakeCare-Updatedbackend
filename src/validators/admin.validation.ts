@@ -35,7 +35,12 @@ export const adminReportResolveSchema = z.object({
   action: z.enum(['dismiss', 'remove_content']),
 });
 
+export const adminInterestsQuerySchema = paginationSchema.extend({
+  q: z.string().trim().max(100).optional(),
+});
+
 export type AdminMembersQuery = z.infer<typeof adminMembersQuerySchema>;
 export type AdminContactQuery = z.infer<typeof adminContactQuerySchema>;
 export type AdminReportsQuery = z.infer<typeof adminReportsQuerySchema>;
+export type AdminInterestsQuery = z.infer<typeof adminInterestsQuerySchema>;
 export type AdminReportResolveBody = z.infer<typeof adminReportResolveSchema>;

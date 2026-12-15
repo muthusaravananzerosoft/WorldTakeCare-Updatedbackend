@@ -487,7 +487,13 @@ export const openApiDocument = {
           'Search active, visible Member profiles only. Recommended profile completeness order is the default. Optional Bearer auth: each card\'s isFavorite reflects the caller.',
         operationId: 'discoverMembers',
         parameters: [
-          { name: 'q', in: 'query', schema: { type: 'string', minLength: 1, maxLength: 80 } },
+          {
+            name: 'q',
+            in: 'query',
+            schema: { type: 'string', minLength: 1, maxLength: 80 },
+            description:
+              'Matches member name (phrase) OR their free-text interests — every word of 2+ characters must appear in the member\'s interests, e.g. "french tutor", "learn french", "trekking".',
+          },
           { name: 'ageMin', in: 'query', schema: { type: 'integer', minimum: 18, maximum: 99 } },
           { name: 'ageMax', in: 'query', schema: { type: 'integer', minimum: 18, maximum: 99 } },
           { name: 'gender', in: 'query', schema: { type: 'string', enum: ['male', 'female'] } },
@@ -592,7 +598,7 @@ export const openApiDocument = {
       get: {
         tags: ['discovery'],
         summary:
-          'Every eligible member scored by interest match — same engine as /members/matches but unfiltered: members sorted by matchPercentage DESC (0–100), members with no matching or no interests score 0 and appear last (priority null). Only user_interests rows are compared — trait chips do not participate. Blocked pairs, non-members and the caller are excluded. hasInterests is false when the caller has saved no interests — everyone then scores 0.',
+          'Every eligible member scored by interest match — same engine as /members/matches but unfiltered: members sorted by matchPercentage DESC (0–100), members with no matching or no interests score 0 and appear last (priority null). Accepts the same filters as GET /discovery/members (q, ageMin/ageMax, gender, countryCode/stateId/city, language, lookingToMeet, maritalStatus, raceId, religionId, trait); sort orders members whose score is equal — matched members still come first. Only user_interests rows are compared — trait chips do not participate. Blocked pairs, non-members and the caller are excluded. hasInterests is false when the caller has saved no interests — everyone then scores 0.',
         operationId: 'matchedAllMembers',
         security: [{ bearerAuth: [] }],
         parameters: [
@@ -605,6 +611,13 @@ export const openApiDocument = {
             name: 'limit',
             in: 'query',
             schema: { type: 'integer', minimum: 1, maximum: 50, default: 15 },
+          },
+          {
+            name: 'q / ageMin / ageMax / gender / countryCode / stateId / city / language / lookingToMeet / maritalStatus / raceId / religionId / trait / sort',
+            in: 'query',
+            schema: { type: 'string' },
+            description:
+              'Same filters as GET /discovery/members — see that endpoint for details. sort only orders members with equal matchPercentage.',
           },
         ],
         responses: {
@@ -1566,7 +1579,7 @@ export const openApiDocument = {
         summary: 'Public guide directory — published profiles only. Optional Bearer auth: isFavorite reflects the caller.',
         operationId: 'listGuides',
         parameters: [
-          { name: 'q', in: 'query', schema: { type: 'string', maxLength: 80 }, description: 'Name, city or country search' },
+          { name: 'q', in: 'query', schema: { type: 'string', maxLength: 80 }, description: 'Searches guide name, base city, country, headline, specialties, guiding areas and languages' },
           { name: 'language', in: 'query', schema: { type: 'string', maxLength: 60 } },
           { name: 'specialty', in: 'query', schema: { type: 'string', maxLength: 60 } },
           { name: 'maxHourlyRate', in: 'query', schema: { type: 'number', minimum: 0 }, description: 'Requires currency' },
@@ -2138,6 +2151,41 @@ export const openApiDocument = {
         responses: {
           '200': { description: 'AdminMemberDetail' },
           '404': { description: 'Member not found' },
+        },
+      },
+    },
+    '/admin/interests': {
+      get: {
+        tags: ['admin'],
+        summary:
+          'Member-wise list of saved free-text interests for moderation — only members who have at least one interest. ?q searches member name/email or interest text. Paginated.',
+        operationId: 'adminListMemberInterests',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'q', in: 'query', schema: { type: 'string', maxLength: 100 } },
+          { name: 'page', in: 'query', schema: { type: 'integer', default: 1 } },
+          { name: 'limit', in: 'query', schema: { type: 'integer', default: 20, maximum: 50 } },
+        ],
+        responses: {
+          '200': {
+            description:
+              '{ members: [{ member: { id, firstName, lastName, email, profileImage }, interests: [{ id, text, createdAt }] }], page, limit, total, totalPages }',
+          },
+          '403': { description: 'Not an admin' },
+        },
+      },
+    },
+    '/admin/interests/{id}': {
+      delete: {
+        tags: ['admin'],
+        summary:
+          'Remove one interest from one member (e.g. a harmful entry) — other interests stay. Audited. POST /admin/interests/{id}/delete works on hosts that block DELETE.',
+        operationId: 'adminDeleteInterest',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        responses: {
+          '200': { description: '{ deleted: true }' },
+          '404': { description: 'Interest not found' },
         },
       },
     },

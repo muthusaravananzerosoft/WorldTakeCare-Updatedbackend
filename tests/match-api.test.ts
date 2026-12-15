@@ -46,14 +46,14 @@ function mockDb({
   memberInterests = [] as { user_id: number; interest: string }[],
 }) {
   return vi.spyOn(databaseClient, 'query').mockImplementation((sql: string) => {
+    if (sql.includes('user_blocks')) {
+      return Promise.resolve(candidates) as never;
+    }
     if (sql.includes('FROM user_interests') && sql.includes('IN (')) {
       return Promise.resolve(memberInterests) as never;
     }
     if (sql.includes('FROM user_interests')) {
       return Promise.resolve(viewerInterests.map((interest) => ({ interest }))) as never;
-    }
-    if (sql.includes('user_blocks')) {
-      return Promise.resolve(candidates) as never;
     }
     if (sql.includes('education_level')) {
       return Promise.resolve([{ other: viewerOther }]) as never;
@@ -207,5 +207,51 @@ describe('GET /api/v1/discovery/members/matched-all', () => {
     expect(res.body.data.members.every((m: { matchPercentage: number }) => m.matchPercentage === 0)).toBe(
       true,
     );
+  });
+
+  it('q searches member interests — every keyword word must appear in their interests', async () => {
+    const spy = mockDb({
+      viewerInterests: ['x'],
+      candidates: [candidateRow()],
+      memberInterests: [{ user_id: 101, interest: 'I am a French tutor' }],
+    });
+
+    const res = await request(app)
+      .get('/api/v1/discovery/members/matched-all?q=french%20tutor')
+      .set(auth);
+
+    expect(res.status).toBe(200);
+    const candidatesCall = spy.mock.calls.find(([sql]) => String(sql).includes('user_blocks'));
+    expect(candidatesCall).toBeDefined();
+    const [sql, params] = candidatesCall as [string, unknown[]];
+    // One EXISTS-per-keyword branch on user_interests alongside the name LIKEs.
+    expect((String(sql).match(/FROM user_interests/g) ?? []).length).toBe(2);
+    expect(params).toEqual(expect.arrayContaining(['%french%', '%tutor%']));
+  });
+
+  it('q still matches names — a word with no interest hit falls back to the name branches', async () => {
+    const spy = mockDb({ viewerInterests: ['x'], candidates: [candidateRow()], memberInterests: [] });
+
+    const res = await request(app).get('/api/v1/discovery/members/matched-all?q=amrita').set(auth);
+
+    expect(res.status).toBe(200);
+    const candidatesCall = spy.mock.calls.find(([sql]) => String(sql).includes('user_blocks'));
+    const [sql, params] = candidatesCall as [string, unknown[]];
+    expect(String(sql)).toContain('LOWER(CONCAT(u.fname');
+    // "amrita" is also a candidate interest keyword — single EXISTS branch.
+    expect(params).toEqual(expect.arrayContaining(['%amrita%']));
+  });
+
+  it('typing "tourist guide" also matches members carrying the tourist_guide trait badge', async () => {
+    const spy = mockDb({ viewerInterests: ['x'], candidates: [candidateRow()], memberInterests: [] });
+
+    const res = await request(app)
+      .get('/api/v1/discovery/members/matched-all?q=tourist%20guide')
+      .set(auth);
+
+    expect(res.status).toBe(200);
+    const candidatesCall = spy.mock.calls.find(([sql]) => String(sql).includes('user_blocks'));
+    const [sql] = candidatesCall as [string, unknown[]];
+    expect(String(sql)).toContain(`FIND_IN_SET('tourist_guide', u.other)`);
   });
 });

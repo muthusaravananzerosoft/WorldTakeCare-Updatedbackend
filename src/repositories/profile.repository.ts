@@ -152,8 +152,13 @@ export interface ProfileRepository {
   /**
    * All eligible members for interest matching — same visibility rules as
    * discovery, excluding the viewer and anyone blocked in either direction.
+   * Accepts the normal discovery filters; `sort` orders the result set before
+   * the in-memory match-score sort (equal-score members keep this order).
    */
-  findMatchCandidates(excludeUserId: number): Promise<MemberDiscoveryRow[]>;
+  findMatchCandidates(
+    excludeUserId: number,
+    filters?: MemberDiscoveryFilters,
+  ): Promise<MemberDiscoveryRow[]>;
 }
 
 const PROFILE_SELECT = `SELECT u.fname, u.lname, u.profile_img, u.img, u.bg_music, u.sex, u.dob, u.marital_status, u.languages, u.\`other\`,
@@ -222,6 +227,12 @@ function containsPattern(value: string): string {
   return `%${value.replace(/[!%_]/g, '!$&')}%`;
 }
 
+/** Search words that also match members carrying the tourist_guide trait badge. */
+const GUIDE_SEARCH_WORDS = new Set([
+  'guide', 'guides', 'guided', 'guiding', 'guidebook',
+  'tour', 'tours', 'tourist', 'tourists', 'tourism', 'tourguide', 'tourguides',
+]);
+
 /**
  * Member-role clause shared by discovery and the public detail view —
  * role column wins; legacy rows may have role NULL so fall back to the
@@ -262,12 +273,38 @@ function discoveryWhere(filters: MemberDiscoveryFilters) {
 
   if (filters.q) {
     const pattern = containsPattern(filters.q);
+    // Name search is whole-phrase; interest search needs every meaningful
+    // word to appear in the member's saved interests ("learn french" hits
+    // "I want to learn French too"). Single-letter words are skipped — a
+    // one-char LIKE would match nearly every row anyway.
+    const tokens = filters.q
+      .toLocaleLowerCase()
+      .split(/\s+/)
+      .filter((t) => t.length >= 2)
+      .slice(0, 8);
+    // "guide"/"tour"/"tourist" keywords also surface members carrying the
+    // tourist_guide trait badge — they're excluded from interest matching
+    // but this is search, not scoring.
+    const guideBranch = tokens.some((t) => GUIDE_SEARCH_WORDS.has(t))
+      ? ` OR FIND_IN_SET('tourist_guide', u.other)`
+      : '';
+    const interestBranch = tokens.length
+      ? ` OR (${tokens
+          .map(
+            () => `EXISTS (
+              SELECT 1 FROM user_interests ui
+               WHERE ui.user_id = u.use_id
+                 AND ui.normalized LIKE ? ESCAPE '!'
+            )`,
+          )
+          .join(' AND ')})`
+      : '';
     where.push(`(
       LOWER(u.fname) LIKE LOWER(?) ESCAPE '!' OR
       LOWER(u.lname) LIKE LOWER(?) ESCAPE '!' OR
-      LOWER(CONCAT(u.fname, ' ', u.lname)) LIKE LOWER(?) ESCAPE '!'
+      LOWER(CONCAT(u.fname, ' ', u.lname)) LIKE LOWER(?) ESCAPE '!'${interestBranch}${guideBranch}
     )`);
-    params.push(pattern, pattern, pattern);
+    params.push(pattern, pattern, pattern, ...tokens.map(containsPattern));
   }
   if (filters.ageMin !== undefined) {
     where.push('u.dob > 0 AND u.dob <= ?');
@@ -486,23 +523,19 @@ export const profileRepository: ProfileRepository = {
     );
   },
 
-  async findMatchCandidates(excludeUserId) {
+  async findMatchCandidates(excludeUserId, filters: MemberDiscoveryFilters = { sort: 'recommended' }) {
+    const { where, params } = discoveryWhere(filters);
     return databaseClient.query<MemberDiscoveryRow>(
       `${DISCOVERY_CARD_SELECT} ${DISCOVERY_FROM}
-        WHERE u.active = 1
-          AND u.isdel = 0
-          AND u.suspend = 0
-          AND u.marital_status <> 9
-          AND TRIM(u.fname) <> ''
-          AND TRIM(u.lname) <> ''
-          AND ${MEMBER_ROLE_CLAUSE}
+        WHERE ${where}
           AND u.use_id <> ?
           AND NOT EXISTS (
             SELECT 1 FROM user_blocks b
              WHERE (b.blocker_id = ? AND b.blocked_id = u.use_id)
                 OR (b.blocker_id = u.use_id AND b.blocked_id = ?)
-          )`,
-      [excludeUserId, excludeUserId, excludeUserId],
+          )
+        ORDER BY ${discoveryOrderBy(filters.sort)}`,
+      [...params, excludeUserId, excludeUserId, excludeUserId],
     );
   },
 

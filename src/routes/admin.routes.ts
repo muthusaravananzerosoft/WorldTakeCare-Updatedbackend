@@ -7,6 +7,7 @@ import { validate } from '../middleware/validate.middleware.js';
 import {
   adminContactIdParamsSchema,
   adminContactQuerySchema,
+  adminInterestsQuerySchema,
   adminMemberIdParamsSchema,
   adminMembersQuerySchema,
   adminReportResolveSchema,
@@ -94,6 +95,14 @@ adminRouter.post(
   validate({ params: adminMemberIdParamsSchema, body: adminReportResolveSchema }),
   asyncHandler(adminController.resolveReport),
 );
+
+adminRouter.get(
+  '/interests',
+  validate({ query: adminInterestsQuerySchema }),
+  asyncHandler(adminController.listMemberInterests),
+);
+adminRouter.delete('/interests/:id', memberParams, asyncHandler(adminController.deleteInterest));
+adminRouter.post('/interests/:id/delete', memberParams, asyncHandler(adminController.deleteInterest));
 
 adminRouter.delete('/posts/:id', memberParams, asyncHandler(adminController.deletePost));
 adminRouter.delete('/comments/:id', memberParams, asyncHandler(adminController.deleteComment));

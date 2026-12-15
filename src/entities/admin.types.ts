@@ -50,6 +50,26 @@ export interface AdminStats {
   contactMessages: { unread: number; total: number };
 }
 
+/** One interest row inside GET /admin/interests. */
+export interface AdminMemberInterest {
+  /** user_interests.id — the delete target. */
+  id: number;
+  text: string;
+  createdAt: string;
+}
+
+/** One member row of GET /admin/interests — member plus their saved interests. */
+export interface AdminInterestMember {
+  member: {
+    id: number;
+    firstName: string;
+    lastName: string;
+    email: string;
+    profileImage: string | null;
+  };
+  interests: AdminMemberInterest[];
+}
+
 export interface ContactMessageRecord {
   id: number;
   name: string;

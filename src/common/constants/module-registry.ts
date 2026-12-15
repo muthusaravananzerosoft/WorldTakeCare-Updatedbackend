@@ -130,7 +130,7 @@ export const MODULES = [
     basePath: '/discovery',
     status: 'implemented',
     summary:
-      'Public member discovery listing with name, age, gender, location, language and profile-preference filters, stable sorting and pagination. GET /discovery/members/matches returns only interest-matched members; GET /discovery/members/matched-all lists every eligible member with matchPercentage 0–100, highest first. Both compare free-text user_interests only (teach/learn intent boosts TEACHING_MATCH); legacy trait chips do not participate. Other legacy discovery lists remain planned; homepage newest members remains GET /users/newest.',
+      'Public member discovery listing with keyword (member name or interest phrases — every 2+ char word must appear in the member\'s interests), age, gender, location, language and profile-preference filters, stable sorting and pagination. GET /discovery/members/matches returns only interest-matched members; GET /discovery/members/matched-all lists every eligible member with matchPercentage 0–100, highest first, and accepts the same discovery filters (sort orders equal-score members). Both compare free-text user_interests only (teach/learn intent boosts TEACHING_MATCH); legacy trait chips do not participate. Other legacy discovery lists remain planned; homepage newest members remains GET /users/newest.',
     legacyFiles: [
       'search.php',
       'search-check.php',
@@ -365,7 +365,7 @@ export const MODULES = [
     basePath: '/admin',
     status: 'implemented',
     summary:
-      'Back-office API (legacy /wt/): dashboard stats, member list/detail with suspend/delete/restore/activate/role-change, contact message inbox, post report queue resolution, and admin post/comment removal. Audit log on every member action. CMS/blog/lookups remain legacy.',
+      'Back-office API (legacy /wt/): dashboard stats, member list/detail with suspend/delete/restore/activate/role-change, member-wise free-text interest moderation (list + per-interest delete), contact message inbox, post report queue resolution, and admin post/comment removal. Audit log on every member action. CMS/blog/lookups remain legacy.',
     legacyFiles: [
       'wt/*.php',
       'wt/common/more_action.php',
