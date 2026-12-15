@@ -237,11 +237,11 @@ export const MODULES = [
   {
     name: 'notifications',
     basePath: '/notifications',
-    status: 'planned',
+    status: 'implemented',
     summary:
-      'Header badge counts (unread messages, pending video invites, friend requests) and transactional/birthday emails. No legacy notifications table exists.',
+      'In-app bell feed persisted in `notifications`. Friend requests/accept/decline and new messages write a row; Socket.io `notification:new` is the live push. GET /notifications, GET /unread-count, POST /:id/read, POST /read-all. Mobile push is out of scope.',
     legacyFiles: ['header.inc.php', 'mailer.php', 'cron.php', 'user-bday-card.php'],
-    legacyTables: ['email', 'video_chat', 'friend_request'],
+    legacyTables: ['email', 'video_chat', 'friend_request', 'notifications'],
   },
   {
     name: 'travel',

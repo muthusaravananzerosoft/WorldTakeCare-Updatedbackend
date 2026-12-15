@@ -76,6 +76,11 @@ export const POST_EVENTS = {
   COUNTS: 'post:counts',
 } as const;
 
+/** In-app bell — server → client. REST GET /notifications is the source of history. */
+export const NOTIFICATION_EVENTS = {
+  NEW: 'notification:new',
+} as const;
+
 export const SYSTEM_EVENTS = {
   /** Sent once after a successful handshake. */
   READY: 'session:ready',

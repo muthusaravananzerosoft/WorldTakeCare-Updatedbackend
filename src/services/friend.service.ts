@@ -9,11 +9,13 @@ import type {
   FriendStatus,
   FriendUser,
 } from '../entities/friend.types.js';
+import type { CreateNotificationInput } from '../entities/notification.types.js';
 import type { RealtimeNotifier } from '../entities/realtime.types.js';
 import type { AuthUser } from '../middleware/auth.middleware.js';
 import { FRIEND_EVENTS } from '../realtime/events.js';
 import { realtimeGateway } from '../realtime/gateway.js';
 import { friendRepository, type FriendRepository } from '../repositories/friend.repository.js';
+import { notificationService, partyLabel } from './notification.service.js';
 import { presenceService } from './presence.service.js';
 
 /** A declined sender must wait this long before asking the same person again. */
@@ -25,6 +27,8 @@ export interface FriendServiceDeps {
   isOnline: (userId: number) => boolean;
   now?: () => Date;
   cooldownMs?: number;
+  /** Persist + push a bell notice. Omitted in unit tests. */
+  onNotice?: (input: CreateNotificationInput) => Promise<unknown>;
 }
 
 export interface FriendListQuery {
@@ -52,6 +56,13 @@ export function createFriendService(deps: FriendServiceDeps) {
   const { friends, notifier, isOnline } = deps;
   const now = deps.now ?? (() => new Date());
   const cooldownMs = deps.cooldownMs ?? FRIEND_REQUEST_COOLDOWN_MS;
+  const onNotice = deps.onNotice;
+
+  const notice = (input: CreateNotificationInput) => {
+    void onNotice?.(input)?.catch(() => {
+      // Bell write is best effort.
+    });
+  };
 
   const requireUser = async (userId: number): Promise<FriendUser> => {
     const user = await friends.findUser(userId);
@@ -90,6 +101,16 @@ export function createFriendService(deps: FriendServiceDeps) {
     notifier.toUser(me.id, FRIEND_EVENTS.ACCEPTED, {
       requestId,
       friend: { ...requester, online: isOnline(requester.id), friendsSince },
+    });
+    notice({
+      userId: requester.id,
+      actorId: me.id,
+      kind: 'friend_accepted',
+      title: 'Friend request accepted',
+      body: `${partyLabel(me)} is now your friend`,
+      href: `/member/?id=${me.id}`,
+      entityType: 'friend_request',
+      entityId: requestId,
     });
     await pushCounts(me.id, requester.id);
     return {
@@ -156,6 +177,16 @@ export function createFriendService(deps: FriendServiceDeps) {
       notifier.toUser(targetId, FRIEND_EVENTS.REQUEST, {
         request: { id: created.id, user: me, createdAt: created.createdAt, seen: false },
       });
+      notice({
+        userId: targetId,
+        actorId: me.id,
+        kind: 'friend_request',
+        title: 'New friend request',
+        body: `${partyLabel(me)} wants to connect with you`,
+        href: '/friends/#incoming',
+        entityType: 'friend_request',
+        entityId: created.id,
+      });
       await pushCounts(targetId, requester.id);
       return {
         status: 'request_sent' as const,
@@ -194,6 +225,17 @@ export function createFriendService(deps: FriendServiceDeps) {
       notifier.toUser(userId, FRIEND_EVENTS.DECLINED, {
         requestId: pending.id,
         userId: fromUserId,
+      });
+      const actor = await friends.findUser(userId);
+      notice({
+        userId: fromUserId,
+        actorId: userId,
+        kind: 'friend_declined',
+        title: 'Friend request declined',
+        body: `${partyLabel(actor)} declined your friend request`,
+        href: '/friends/',
+        entityType: 'friend_request',
+        entityId: pending.id,
       });
       await pushCounts(userId, fromUserId);
       return { status: 'none' as const, requestId: pending.id };
@@ -325,4 +367,5 @@ export const friendService = createFriendService({
   friends: friendRepository,
   notifier: realtimeGateway,
   isOnline: (userId) => presenceService.isOnline(userId),
+  onNotice: (input) => notificationService.createAndPush(input),
 });

@@ -2088,6 +2088,58 @@ export const openApiDocument = {
         responses: { '200': { description: '{ status: "none", requestId }' }, '404': { description: 'No pending request' } },
       },
     },
+    // ---- notifications ----
+    '/notifications': {
+      get: {
+        tags: ['notifications'],
+        summary: 'In-app bell feed (newest first). Pass after=<id> to catch up after reconnect.',
+        operationId: 'listNotifications',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'page', in: 'query', schema: { type: 'integer', minimum: 1, default: 1 } },
+          { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 50, default: 30 } },
+          { name: 'after', in: 'query', schema: { type: 'integer', minimum: 1 } },
+        ],
+        responses: {
+          '200': {
+            description:
+              '{ notifications, unreadCount, page, limit, total, totalPages }. Each item: { id, userId, actorId, kind, title, body, href, entityType, entityId, readAt, createdAt }',
+          },
+        },
+      },
+    },
+    '/notifications/unread-count': {
+      get: {
+        tags: ['notifications'],
+        summary: 'Unread bell badge',
+        operationId: 'notificationUnreadCount',
+        security: [{ bearerAuth: [] }],
+        responses: { '200': { description: '{ unreadCount }' } },
+      },
+    },
+    '/notifications/read-all': {
+      post: {
+        tags: ['notifications'],
+        summary: 'Mark every notice as read',
+        operationId: 'markAllNotificationsRead',
+        security: [{ bearerAuth: [] }],
+        responses: { '200': { description: '{ updated }' } },
+      },
+    },
+    '/notifications/{id}/read': {
+      post: {
+        tags: ['notifications'],
+        summary: 'Mark one notice as read',
+        operationId: 'markNotificationRead',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
+        responses: {
+          '200': { description: '{ notification }' },
+          '404': { description: 'Notification not found' },
+        },
+      },
+    },
+
     // ---- presence ----
     '/presence': {
       get: {

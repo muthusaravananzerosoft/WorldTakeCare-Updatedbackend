@@ -12,9 +12,11 @@ import type {
   SendMessageResult,
 } from '../entities/chat.types.js';
 import type { CallEndStatus, CallType } from '../entities/call.types.js';
+import type { CreateNotificationInput } from '../entities/notification.types.js';
 import type { ChatMediaStorage } from '../integrations/storage/chat-media.storage.js';
 import { chatMediaStorage } from '../integrations/storage/chat-media.storage.js';
 import { chatRepository, type ChatRepository } from '../repositories/chat.repository.js';
+import { notificationService, partyLabel } from './notification.service.js';
 import { relationshipService, type RelationshipService } from './relationship.service.js';
 
 export interface ChatServiceDeps {
@@ -22,6 +24,8 @@ export interface ChatServiceDeps {
   relationships: RelationshipService;
   media?: ChatMediaStorage;
   maxMessageLength?: number;
+  onNotice?: (input: CreateNotificationInput) => Promise<unknown>;
+  onConversationRead?: (userId: number, conversationId: number) => Promise<unknown>;
 }
 
 export const MEDIA_MESSAGE_MIME_TYPES: Record<string, 'image' | 'video' | 'file'> = {
@@ -104,10 +108,21 @@ export function callMessageBody(
   }
 }
 
+function messagePreview(message: ChatMessage): string {
+  if (message.kind === 'image') return 'Sent a photo';
+  if (message.kind === 'video') return 'Sent a video';
+  if (message.kind === 'file') return 'Sent a file';
+  const text = message.body.trim();
+  if (!text) return 'New message';
+  return text.length > 120 ? `${text.slice(0, 117)}...` : text;
+}
+
 export function createChatService(deps: ChatServiceDeps) {
   const { chat, relationships } = deps;
   const media = deps.media ?? chatMediaStorage;
   const maxLength = deps.maxMessageLength ?? env.CHAT_MESSAGE_MAX_LENGTH;
+  const onNotice = deps.onNotice;
+  const onConversationRead = deps.onConversationRead;
 
   /** 404 unless `userId` is in the conversation (never leak that it exists). */
   const requireMembership = async (conversationId: number, userId: number) => {
@@ -312,7 +327,21 @@ export function createChatService(deps: ChatServiceDeps) {
         clientMsgId: input.clientMsgId ?? null,
       });
       if (attachment) await chat.attachToMessage(attachment.id, message.id);
-      return { message: { ...message, status: 'sent' }, recipientId, duplicate: false };
+      const sent = { ...message, status: 'sent' as const };
+      const actor = await relationships.findActiveParty(userId);
+      void onNotice?.({
+        userId: recipientId,
+        actorId: userId,
+        kind: 'message',
+        title: `New message from ${partyLabel(actor)}`,
+        body: messagePreview(sent),
+        href: `/messages/?userId=${userId}`,
+        entityType: 'conversation',
+        entityId: conversationId,
+      })?.catch(() => {
+        // Bell write is best effort.
+      });
+      return { message: sent, recipientId, duplicate: false };
     },
 
     /** Edit own text message — media/call/system kinds are immutable. */
@@ -501,6 +530,9 @@ export function createChatService(deps: ChatServiceDeps) {
           throw AppError.notFound('Message not found');
       }
       await chat.markRead(conversationId, userId, upTo);
+      void onConversationRead?.(userId, conversationId)?.catch(() => {
+        // Bell read-sync is best effort.
+      });
       return {
         conversationId,
         userId,
@@ -530,4 +562,7 @@ export type ChatService = ReturnType<typeof createChatService>;
 export const chatService = createChatService({
   chat: chatRepository,
   relationships: relationshipService,
+  onNotice: (input) => notificationService.createAndPush(input),
+  onConversationRead: (userId, conversationId) =>
+    notificationService.markEntityRead(userId, 'conversation', conversationId),
 });

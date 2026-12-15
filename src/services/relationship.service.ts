@@ -66,6 +66,10 @@ export function createRelationshipService({ relationships }: RelationshipService
       return relationships.connectedUserIds(userId);
     },
 
+    findActiveParty(userId: number) {
+      return relationships.findActiveParty(userId);
+    },
+
     async block(userId: number, targetId: number) {
       if (userId === targetId) throw AppError.badRequest('You cannot block yourself');
       const target = await relationships.findActiveParty(targetId);

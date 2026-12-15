@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { CreateNotificationInput } from '../src/entities/notification.types.js';
 import { FRIEND_EVENTS } from '../src/realtime/events.js';
 import { createFriendService } from '../src/services/friend.service.js';
 import { createFakeFriendStore, friendUser } from './helpers/friend-fakes.js';
@@ -16,18 +17,22 @@ function setup(options: { online?: number[]; now?: Date } = {}) {
   ]);
   const online = new Set(options.online ?? []);
   let clock = options.now ?? new Date('2026-12-02T10:00:00.000Z');
+  const notices: CreateNotificationInput[] = [];
   const service = createFriendService({
     friends: store.repo,
     notifier: store.notifier,
     isOnline: (id) => online.has(id),
     now: () => clock,
+    onNotice: async (input) => {
+      notices.push(input);
+    },
   });
-  return { store, service, setClock: (d: Date) => (clock = d) };
+  return { store, service, notices, setClock: (d: Date) => (clock = d) };
 }
 
 describe('friend service — requests', () => {
   it('sends a request, notifies the recipient and updates counts', async () => {
-    const { store, service } = setup();
+    const { store, service, notices } = setup();
     const result = await service.sendRequest(A, 2);
     expect(result.status).toBe('request_sent');
     expect(result.request?.user.id).toBe(2);
@@ -36,6 +41,9 @@ describe('friend service — requests', () => {
     );
     expect(store.events.some((e) => e.userId === 2 && e.event === FRIEND_EVENTS.COUNTS)).toBe(true);
     expect(await service.counts(2)).toMatchObject({ incomingRequests: 1, unseenRequests: 1 });
+    expect(notices).toEqual([
+      expect.objectContaining({ userId: 2, kind: 'friend_request', entityId: result.request?.id }),
+    ]);
   });
 
   it('members and guides can befriend each other', async () => {
@@ -136,20 +144,22 @@ describe('friend service — responding', () => {
   });
 
   it('accepting twice is a 404 (no longer pending)', async () => {
-    const { service } = setup();
+    const { service, notices } = setup();
     await service.sendRequest(A, 2);
     await service.accept(2, 1);
+    expect(notices.some((n) => n.userId === 1 && n.kind === 'friend_accepted')).toBe(true);
     await expect(service.accept(2, 1)).rejects.toMatchObject({ statusCode: 404 });
   });
 
   it('decline notifies the sender and leaves no friendship', async () => {
-    const { store, service } = setup();
+    const { store, service, notices } = setup();
     await service.sendRequest(A, 2);
     await service.decline(2, 1);
     expect(store.friendships.size).toBe(0);
     expect(store.events.some((e) => e.userId === 1 && e.event === FRIEND_EVENTS.DECLINED)).toBe(
       true,
     );
+    expect(notices.some((n) => n.userId === 1 && n.kind === 'friend_declined')).toBe(true);
   });
 });
 
