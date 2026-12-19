@@ -233,6 +233,7 @@ export function createPostService(deps: PostServiceDeps) {
     id: r.id,
     type: r.type,
     visibility: r.visibility,
+    source: r.source,
     title: r.title,
     description: r.description,
     imageUrl: r.imageUrl,
@@ -360,6 +361,9 @@ export function createPostService(deps: PostServiceDeps) {
       publishedDate: input.publishedDate ?? today(),
       readingTimeMin: readingTimeMinutes(input.description),
       imageUrl: null,
+      // Durable marker so admin-authored posts stay identifiable even if the
+      // account's role changes later (author.role alone is not stable).
+      source: requester.role === USER_ROLES.ADMIN ? 'admin' : 'app',
     });
     if (file && media) {
       try {

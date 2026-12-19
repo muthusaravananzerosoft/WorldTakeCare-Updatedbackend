@@ -5,6 +5,7 @@ import type {
   PostListFilters,
   PostRecord,
   PostReportRecord,
+  PostSource,
   PostViewer,
   ReportReason,
   ReportStatus,
@@ -28,6 +29,7 @@ interface PostRow {
   userId: number;
   type: PostRecord['type'];
   visibility: PostRecord['visibility'];
+  source: PostSource;
   title: string | null;
   description: string;
   imageUrl: string | null;
@@ -105,6 +107,7 @@ export function createPostWorld() {
       userId: p.userId,
       type: p.type,
       visibility: p.visibility,
+      source: p.source,
       title: p.title,
       description: p.description,
       imageUrl: p.imageUrl,

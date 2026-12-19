@@ -2486,6 +2486,24 @@ export const openApiDocument = {
         responses: { '200': { description: '{ report }' }, '404': { description: 'Report not found' } },
       },
     },
+    '/admin/posts': {
+      post: {
+        tags: ['admin'],
+        summary:
+          'Admin Posts API — create a story or status post as the admin (identical contract to POST /posts: JSON, or multipart with a `post` JSON field plus an `image` OR `video` file). Stored under the admin account and marked source="admin".',
+        operationId: 'adminCreatePost',
+        security: [{ bearerAuth: [] }],
+        requestBody: { required: true, content: { 'application/json': { schema: { $ref: '#/components/schemas/PostCreateRequest' } }, 'multipart/form-data': { schema: { type: 'object', required: ['post'], properties: { post: { type: 'string', description: 'PostCreateRequest as a JSON string' }, image: { type: 'string', format: 'binary', description: 'Optional image: JPG/PNG/GIF/WebP, max 15 MB' }, video: { type: 'string', format: 'binary', description: 'Optional video: MP4/MOV/WebM, max 200 MB (send image OR video, not both)' } } } } } },
+        responses: {
+          '201': { description: 'Post created — source is "admin", mediaType is image or video', content: { 'application/json': { schema: { $ref: '#/components/schemas/PostResponse' } } } },
+          '400': { description: 'Validation failed (same rules as POST /posts)' },
+          '401': { description: 'Missing or invalid token' },
+          '403': { description: 'Admins only' },
+          '413': { description: 'Image larger than 15 MB / video larger than 200 MB' },
+          '415': { description: 'Not a valid image (JPG/PNG/GIF/WebP) or video (MP4/MOV/WebM)' },
+        },
+      },
+    },
     '/admin/posts/{id}': {
       delete: {
         tags: ['admin'],
@@ -2912,6 +2930,7 @@ export const openApiDocument = {
           id: { type: 'integer' },
           type: { type: 'string', enum: ['story', 'status'] },
           visibility: { type: 'string', enum: ['public', 'friends', 'private'] },
+          source: { type: 'string', enum: ['app', 'legacy', 'admin'], description: 'Provenance — "admin" marks posts created by an admin account' },
           title: { type: ['string', 'null'], description: 'null for status posts without a title' },
           description: { type: 'string' },
           imageUrl: { type: ['string', 'null'], description: 'Media URL — image or video; see mediaType' },

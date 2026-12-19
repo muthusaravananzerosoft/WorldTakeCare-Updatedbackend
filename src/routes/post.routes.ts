@@ -1,16 +1,19 @@
-import { Router, type NextFunction, type Request, type Response } from 'express';
+import { Router } from 'express';
 import { USER_ROLES } from '../common/constants/auth.constants.js';
-import { AppError } from '../common/errors/app-error.js';
 import { asyncHandler } from '../common/utils/async-handler.js';
 import { postController } from '../controllers/post.controller.js';
 import { optionalAuth, requireAuth, requireRole } from '../middleware/auth.middleware.js';
+import {
+  parseMultipartPost,
+  pickMediaFile,
+  postMediaFields,
+} from '../middleware/post-media.middleware.js';
 import { createRateLimiter } from '../middleware/rate-limit.middleware.js';
 import { cleanupUploadTempFiles, createUpload } from '../middleware/upload.middleware.js';
 import { validate } from '../middleware/validate.middleware.js';
 import {
   POST_IMAGE_MAX_BYTES,
   POST_IMAGE_MIME_TYPES,
-  POST_MEDIA_MIME_TYPES,
   POST_VIDEO_MAX_BYTES,
   POST_VIDEO_MIME_TYPES,
 } from '../services/post.service.js';
@@ -40,13 +43,6 @@ const writeLimiter = createRateLimiter({ windowMs: 60 * 1000, max: 30 });
 const reactionLimiter = createRateLimiter({ windowMs: 60 * 1000, max: 20 });
 const reportLimiter = createRateLimiter({ windowMs: 10 * 60 * 1000, max: 5 });
 
-/** Multer cap = video max (200 MB); the service enforces per-type limits by signature. Disk-buffered so videos stream to a temp file, never RAM. */
-const mediaUpload = createUpload({
-  allowedMimeTypes: POST_MEDIA_MIME_TYPES,
-  maxFileSizeBytes: POST_VIDEO_MAX_BYTES,
-  storage: 'disk',
-});
-
 /** Dedicated single-type uploads — /posts/:id/photo and /posts/:id/video. */
 const photoUpload = createUpload({
   allowedMimeTypes: POST_IMAGE_MIME_TYPES,
@@ -57,38 +53,6 @@ const videoUpload = createUpload({
   maxFileSizeBytes: POST_VIDEO_MAX_BYTES,
   storage: 'disk',
 });
-
-/** Accepts the media under field "image" or "video"; normalizes to req.file. */
-const postMediaFields = mediaUpload.fields([
-  { name: 'image', maxCount: 1 },
-  { name: 'video', maxCount: 1 },
-]);
-
-/** Collapses req.files → req.file; rejects a request carrying both. */
-function pickMediaFile(req: Request, _res: Response, next: NextFunction) {
-  const files = req.files as { image?: Express.Multer.File[]; video?: Express.Multer.File[] } | undefined;
-  const image = files?.image?.[0];
-  const video = files?.video?.[0];
-  if (image && video) {
-    next(AppError.badRequest('Send either an image or a video, not both'));
-    return;
-  }
-  req.file = image ?? video;
-  next();
-}
-
-/** Multipart POST /posts carries the JSON payload in a `post` form field. */
-function parseMultipartPost(req: Request, _res: Response, next: NextFunction) {
-  if (typeof req.body?.post === 'string') {
-    try {
-      req.body = JSON.parse(req.body.post);
-    } catch {
-      next(AppError.badRequest('The post field must be valid JSON'));
-      return;
-    }
-  }
-  next();
-}
 
 export const postRouter = Router();
 

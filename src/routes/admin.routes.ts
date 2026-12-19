@@ -2,7 +2,15 @@ import { Router } from 'express';
 import { asyncHandler } from '../common/utils/async-handler.js';
 import { USER_ROLES } from '../common/constants/auth.constants.js';
 import { adminController } from '../controllers/admin.controller.js';
+import { postController } from '../controllers/post.controller.js';
 import { requireAuth, requireRole } from '../middleware/auth.middleware.js';
+import {
+  parseMultipartPost,
+  pickMediaFile,
+  postMediaFields,
+} from '../middleware/post-media.middleware.js';
+import { createRateLimiter } from '../middleware/rate-limit.middleware.js';
+import { cleanupUploadTempFiles } from '../middleware/upload.middleware.js';
 import { validate } from '../middleware/validate.middleware.js';
 import {
   adminContactIdParamsSchema,
@@ -21,6 +29,7 @@ import {
   contentPageUpdateSchema,
 } from '../validators/content.validation.js';
 import { contentController } from '../controllers/content.controller.js';
+import { createPostBodySchema } from '../validators/post.validation.js';
 
 /**
  * Back-office API — every route requires an authenticated admin
@@ -110,6 +119,21 @@ adminRouter.get(
 );
 adminRouter.delete('/interests/:id', memberParams, asyncHandler(adminController.deleteInterest));
 adminRouter.post('/interests/:id/delete', memberParams, asyncHandler(adminController.deleteInterest));
+
+const adminPostLimiter = createRateLimiter({ windowMs: 60 * 1000, max: 30 });
+// Admin Posts API — identical contract to POST /posts (JSON, or multipart
+// with a `post` JSON field plus an `image` OR `video` file). The post is
+// stored under the admin's account and marked source='admin' by the service.
+adminRouter.post(
+  '/posts',
+  adminPostLimiter,
+  postMediaFields,
+  cleanupUploadTempFiles,
+  pickMediaFile,
+  parseMultipartPost,
+  validate({ body: createPostBodySchema }),
+  asyncHandler(postController.create),
+);
 
 adminRouter.delete('/posts/:id', memberParams, asyncHandler(adminController.deletePost));
 adminRouter.delete('/comments/:id', memberParams, asyncHandler(adminController.deleteComment));

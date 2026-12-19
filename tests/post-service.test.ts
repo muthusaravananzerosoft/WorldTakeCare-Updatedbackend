@@ -73,6 +73,23 @@ describe('post service — create / types', () => {
     expect(post).toMatchObject({ type: 'status', title: null, publishedDate: '2026-12-03' });
   });
 
+  it('marks posts created by an admin account as source=admin', async () => {
+    const { service } = setup();
+    const adminPost = await service.create(admin, {
+      type: 'status',
+      visibility: 'public',
+      description: 'Admin announcement',
+    });
+    expect(adminPost.source).toBe('admin');
+    expect(adminPost.author.role).toBe('admin');
+    const memberPost = await service.create(owner, {
+      type: 'status',
+      visibility: 'public',
+      description: 'Hi there',
+    });
+    expect(memberPost.source).toBe('app');
+  });
+
   it('a story cannot drop its title; a status description is capped at 5000', async () => {
     const { service, story, status } = setup();
     const s = await story();

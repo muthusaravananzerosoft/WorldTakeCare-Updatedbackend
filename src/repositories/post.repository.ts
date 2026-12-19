@@ -8,6 +8,7 @@ import type {
   PostListFilters,
   PostRecord,
   PostReportRecord,
+  PostSource,
   PostViewer,
   ReportReason,
   ReportStatus,
@@ -24,6 +25,7 @@ import type { Page, PageRequest } from './repository.interface.js';
 export interface CreatePostData extends CreatePostInput {
   readingTimeMin: number;
   imageUrl: string | null;
+  source: PostSource;
 }
 
 export interface PostRepository {
@@ -134,7 +136,7 @@ function commentBlock(viewer: PostViewer): { sql: string; params: unknown[] } {
   return { sql: blockSql('c.user_id'), params: [viewer.id, viewer.id] };
 }
 
-const POST_SELECT = `SELECT p.post_id, p.user_id, p.type, p.visibility, p.title, p.description, p.image_url, p.media_type,
+const POST_SELECT = `SELECT p.post_id, p.user_id, p.type, p.visibility, p.title, p.description, p.image_url, p.media_type, p.source,
     DATE_FORMAT(p.published_date, '%Y-%m-%d') AS published_date,
     p.reading_time_min, p.created_at, p.updated_at, ${AUTHOR_COLUMNS},
     (SELECT COUNT(*) FROM post_comments c WHERE c.post_id = p.post_id AND c.deleted_at IS NULL) AS comment_count,
@@ -166,6 +168,7 @@ interface PostRow extends AuthorRow {
   description: string;
   image_url: string | null;
   media_type: 'image' | 'video' | null;
+  source: PostSource;
   published_date: string;
   reading_time_min: number;
   created_at: Date | string;
@@ -216,6 +219,7 @@ function mapPost(row: PostRow): PostRecord {
     description: row.description,
     imageUrl: row.image_url,
     mediaType: row.media_type ?? 'image',
+    source: row.source ?? 'app',
     publishedDate: row.published_date,
     readingTimeMin: Number(row.reading_time_min),
     createdAt: iso(row.created_at),
@@ -259,8 +263,8 @@ const UPDATE_COLUMNS: Record<string, string> = {
 export const postRepository: PostRepository = {
   async create(userId, data) {
     const result = await databaseClient.execute(
-      `INSERT INTO posts (user_id, type, visibility, title, description, image_url, published_date, reading_time_min)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO posts (user_id, type, visibility, title, description, image_url, published_date, reading_time_min, source)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         userId,
         data.type,
@@ -270,6 +274,7 @@ export const postRepository: PostRepository = {
         data.imageUrl,
         data.publishedDate,
         data.readingTimeMin,
+        data.source,
       ],
     );
     return Number(result.insertId);

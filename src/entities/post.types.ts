@@ -6,6 +6,10 @@ export type PostType = (typeof POST_TYPES)[number];
 export const POST_VISIBILITIES = ['public', 'friends', 'private'] as const;
 export type PostVisibility = (typeof POST_VISIBILITIES)[number];
 
+/** Provenance of the row — 'app' member post, 'legacy' import, 'admin' created by an admin account. */
+export const POST_SOURCES = ['app', 'legacy', 'admin'] as const;
+export type PostSource = (typeof POST_SOURCES)[number];
+
 export const REPORT_REASONS = [
   'spam',
   'harassment',
@@ -66,6 +70,7 @@ export interface PostCore {
 export interface PostRecord extends PostCore {
   title: string | null;
   description: string;
+  source: PostSource;
   publishedDate: string;
   readingTimeMin: number;
   createdAt: string;
@@ -131,6 +136,8 @@ export interface PostResult {
   id: number;
   type: PostType;
   visibility: PostVisibility;
+  /** 'admin' marks posts created by an admin account (POST /admin/posts or /posts). */
+  source: PostSource;
   title: string | null;
   description: string;
   /** Media URL — image or video depending on mediaType. */
