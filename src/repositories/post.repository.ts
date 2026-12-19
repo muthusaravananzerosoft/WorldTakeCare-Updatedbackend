@@ -329,6 +329,21 @@ export const postRepository: PostRepository = {
       where.push('p.type = ?');
       params.push(filters.type);
     }
+    if (filters.source) {
+      where.push('p.source = ?');
+      params.push(filters.source);
+    }
+    // Author-role filter must mirror mapAuthor(): guide checked first, then
+    // admin (u.role='admin' or legacy u.roles=1), member = neither.
+    if (filters.authorRole === 'admin') {
+      where.push(`(u.role = 'admin' OR u.roles = 1)`);
+    } else if (filters.authorRole === 'guide') {
+      where.push(`u.role = 'guide'`);
+    } else if (filters.authorRole === 'member') {
+      where.push(
+        `(u.role IS NULL OR u.role NOT IN ('guide', 'admin')) AND (u.roles IS NULL OR u.roles <> 1)`,
+      );
+    }
     if (filters.feed === 'friends' && viewer.id !== null) {
       where.push(`p.user_id <> ? AND EXISTS (SELECT 1 FROM friendships f2
         WHERE f2.user_low = LEAST(p.user_id, ?) AND f2.user_high = GREATEST(p.user_id, ?))`);

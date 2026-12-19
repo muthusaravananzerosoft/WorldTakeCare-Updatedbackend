@@ -53,7 +53,12 @@ export function createApp(): Express {
   }
 
   // Uploaded media (local-disk MediaStorage) — outside the API prefix.
-  app.use('/uploads', express.static(env.MEDIA_STORAGE_DIR));
+  // Stored upload URLs contain a randomUUID per upload — content-addressed,
+  // so immutable caching is safe (re-uploads always get a new URL).
+  app.use(
+    '/uploads',
+    express.static(env.MEDIA_STORAGE_DIR, { maxAge: '30d', immutable: true }),
+  );
 
   // Runs before routing: POST + X-HTTP-Method-Override becomes the real
   // method (WAF workaround — see method-override.middleware.ts).

@@ -666,7 +666,7 @@ export const openApiDocument = {
         tags: ['posts'],
         summary: 'Paginated post feed, newest first. Optional Bearer token personalises visibility, isLiked, isSaved. Guests see public posts only',
         operationId: 'listPosts',
-        parameters: [{ name: 'page', in: 'query', schema: { type: 'integer', minimum: 1, default: 1 } }, { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 50, default: 10 } }, { name: 'userId', in: 'query', schema: { type: 'integer', minimum: 1 }, description: 'Only this author (the owner sees all own posts)' }, { name: 'type', in: 'query', schema: { type: 'string', enum: ['story', 'status'] } }, { name: 'feed', in: 'query', schema: { type: 'string', enum: ['all', 'friends'], default: 'all' }, description: 'friends = only posts by my friends (token required)' }],
+        parameters: [{ name: 'page', in: 'query', schema: { type: 'integer', minimum: 1, default: 1 } }, { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 50, default: 10 } }, { name: 'userId', in: 'query', schema: { type: 'integer', minimum: 1 }, description: 'Only this author (the owner sees all own posts)' }, { name: 'type', in: 'query', schema: { type: 'string', enum: ['story', 'status'] } }, { name: 'feed', in: 'query', schema: { type: 'string', enum: ['all', 'friends'], default: 'all' }, description: 'friends = only posts by my friends (token required)' }, { name: 'source', in: 'query', schema: { type: 'string', enum: ['app', 'legacy', 'admin'] }, description: 'app = community posts only, admin = official/admin-authored only, legacy = imported archive' }],
         responses: {
           '200': { description: 'Page of posts', content: { 'application/json': { schema: { $ref: '#/components/schemas/PostListResponse' } } } },
           '400': { description: 'Validation failed' },
@@ -2487,6 +2487,24 @@ export const openApiDocument = {
       },
     },
     '/admin/posts': {
+      get: {
+        tags: ['admin'],
+        summary:
+          'List posts authored by ANY admin account (the posts manager). Same Post shape and pagination as GET /posts; admin visibility bypass means private admin posts appear too.',
+        operationId: 'adminListPosts',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'page', in: 'query', schema: { type: 'integer', minimum: 1, default: 1 } },
+          { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 50, default: 10 } },
+          { name: 'type', in: 'query', schema: { type: 'string', enum: ['story', 'status'] } },
+          { name: 'source', in: 'query', schema: { type: 'string', enum: ['app', 'legacy', 'admin'] } },
+        ],
+        responses: {
+          '200': { description: 'Page of posts', content: { 'application/json': { schema: { $ref: '#/components/schemas/PostListResponse' } } } },
+          '401': { description: 'Missing or invalid token' },
+          '403': { description: 'Admins only' },
+        },
+      },
       post: {
         tags: ['admin'],
         summary:

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   COMMENT_SORTS,
   POST_LIMITS,
+  POST_SOURCES,
   POST_TYPES,
   POST_VISIBILITIES,
   REPORT_REASONS,
@@ -125,11 +126,18 @@ export const paginationQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(50).default(10),
 });
 
-/** GET /posts?page=&limit=&userId=&type=&feed= */
+/** GET /posts?page=&limit=&userId=&type=&feed=&source= */
 export const listPostsQuerySchema = paginationQuerySchema.extend({
   userId: z.coerce.number().int().positive().optional(),
   type: z.enum(POST_TYPES).optional(),
   feed: z.enum(['all', 'friends']).default('all'),
+  source: z.enum(POST_SOURCES).optional(),
+});
+
+/** GET /admin/posts — the admin manager; posts by ANY admin account. */
+export const adminPostsQuerySchema = paginationQuerySchema.extend({
+  type: z.enum(POST_TYPES).optional(),
+  source: z.enum(POST_SOURCES).optional(),
 });
 
 /** GET /posts/:id/comments?page=&limit=&sort= */
@@ -161,6 +169,7 @@ export type CommentBody = z.infer<typeof commentBodySchema>;
 export type CreateCommentBody = z.infer<typeof createCommentBodySchema>;
 export type PaginationQuery = z.infer<typeof paginationQuerySchema>;
 export type ListPostsQuery = z.infer<typeof listPostsQuerySchema>;
+export type AdminPostsQuery = z.infer<typeof adminPostsQuerySchema>;
 export type ListCommentsQuery = z.infer<typeof listCommentsQuerySchema>;
 export type ReportBody = z.infer<typeof reportBodySchema>;
 export type ListReportsQuery = z.infer<typeof listReportsQuerySchema>;

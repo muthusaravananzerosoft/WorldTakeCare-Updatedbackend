@@ -4,6 +4,7 @@ import { sendSuccess } from '../common/responses/api-response.js';
 import type { CreatePostRequest, UpdatePostInput } from '../entities/post.types.js';
 import { postService } from '../services/post.service.js';
 import type {
+  AdminPostsQuery,
   CreateCommentBody,
   ListCommentsQuery,
   ListPostsQuery,
@@ -33,8 +34,18 @@ export const postController = {
   },
 
   async list(req: Request, res: Response) {
-    const { userId, type, feed } = query<ListPostsQuery>(res);
-    sendSuccess(req, res, await postService.list(req.user, { userId, type, feed }, page(res)));
+    const { userId, type, feed, source } = query<ListPostsQuery>(res);
+    sendSuccess(req, res, await postService.list(req.user, { userId, type, feed, source }, page(res)));
+  },
+
+  /** GET /admin/posts — every post authored by ANY admin account (visibility bypassed). */
+  async listAdmin(req: Request, res: Response) {
+    const { type, source } = query<AdminPostsQuery>(res);
+    sendSuccess(
+      req,
+      res,
+      await postService.list(req.user!, { authorRole: 'admin', type, source }, page(res)),
+    );
   },
 
   async listSaved(req: Request, res: Response) {

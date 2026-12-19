@@ -90,6 +90,43 @@ describe('post service — create / types', () => {
     expect(memberPost.source).toBe('app');
   });
 
+  it('filters the feed by source (app vs admin)', async () => {
+    const { service, story } = setup();
+    await service.create(admin, {
+      type: 'status',
+      visibility: 'public',
+      description: 'Official news',
+    });
+    await story();
+    const adminOnly = await service.list(null, { source: 'admin' }, pageReq);
+    expect(adminOnly.posts).toHaveLength(1);
+    expect(adminOnly.posts[0]!.source).toBe('admin');
+    const community = await service.list(null, { source: 'app' }, pageReq);
+    expect(community.posts).toHaveLength(1);
+    expect(community.posts[0]!.source).toBe('app');
+  });
+
+  it('authorRole=admin lists posts by any admin account', async () => {
+    const { world, service, story } = setup();
+    world.addUser(2, { role: 'admin' });
+    await service.create(admin, {
+      type: 'status',
+      visibility: 'private',
+      description: 'Admin one',
+    });
+    await service.create(
+      { id: 2, role: 'admin' },
+      { type: 'status', visibility: 'public', description: 'Admin two' },
+    );
+    await story();
+    const res = await service.list(admin, { authorRole: 'admin' }, pageReq);
+    expect(res.posts).toHaveLength(2);
+    expect(res.posts.every((p) => p.author.role === 'admin')).toBe(true);
+    // non-admin viewers get nothing (all admin posts here are private/public-bypassed)
+    const guest = await service.list(null, { authorRole: 'admin' }, pageReq);
+    expect(guest.posts).toHaveLength(1); // only the public one
+  });
+
   it('a story cannot drop its title; a status description is capped at 5000', async () => {
     const { service, story, status } = setup();
     const s = await story();

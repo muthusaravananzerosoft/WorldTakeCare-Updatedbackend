@@ -29,7 +29,7 @@ import {
   contentPageUpdateSchema,
 } from '../validators/content.validation.js';
 import { contentController } from '../controllers/content.controller.js';
-import { createPostBodySchema } from '../validators/post.validation.js';
+import { adminPostsQuerySchema, createPostBodySchema } from '../validators/post.validation.js';
 
 /**
  * Back-office API — every route requires an authenticated admin
@@ -119,6 +119,14 @@ adminRouter.get(
 );
 adminRouter.delete('/interests/:id', memberParams, asyncHandler(adminController.deleteInterest));
 adminRouter.post('/interests/:id/delete', memberParams, asyncHandler(adminController.deleteInterest));
+
+// Posts authored by ANY admin account — the manager view. Member-facing
+// rules still apply: ?source / ?type filters, same Post shape as GET /posts.
+adminRouter.get(
+  '/posts',
+  validate({ query: adminPostsQuerySchema }),
+  asyncHandler(postController.listAdmin),
+);
 
 const adminPostLimiter = createRateLimiter({ windowMs: 60 * 1000, max: 30 });
 // Admin Posts API — identical contract to POST /posts (JSON, or multipart

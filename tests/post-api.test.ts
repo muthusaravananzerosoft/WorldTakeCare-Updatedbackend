@@ -111,6 +111,18 @@ describe('/api/v1/posts validation (no database touched)', () => {
     check();
   });
 
+  it('accepts the source filter and passes it to the feed query', async () => {
+    const query = vi
+      .spyOn(databaseClient, 'query')
+      .mockResolvedValueOnce([] as never) // page rows
+      .mockResolvedValueOnce([{ total: 0 }] as never); // count
+    const res = await request(app).get('/api/v1/posts?source=admin');
+    expect(res.status).toBe(200);
+    const params = query.mock.calls[0]![1] as unknown[];
+    expect(params).toContain('admin');
+    expect(String(query.mock.calls[0]![0])).toContain('p.source = ?');
+  });
+
   it('multipart create needs valid JSON in the post field', async () => {
     const res = await request(app).post('/api/v1/posts').set(auth).field('post', '{bad json');
     expect(res.status).toBe(400);
@@ -140,6 +152,7 @@ describe('/api/v1/posts validation (no database touched)', () => {
     const check = noDb();
     expect((await request(app).get('/api/v1/posts?feed=everyone')).status).toBe(400);
     expect((await request(app).get('/api/v1/posts?type=reel')).status).toBe(400);
+    expect((await request(app).get('/api/v1/posts?source=bogus')).status).toBe(400);
     expect((await request(app).get('/api/v1/posts?userId=abc')).status).toBe(400);
     expect((await request(app).get('/api/v1/posts?limit=500')).status).toBe(400);
     expect((await request(app).get('/api/v1/posts/1/comments?sort=random')).status).toBe(400);

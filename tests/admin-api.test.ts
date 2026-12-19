@@ -33,6 +33,7 @@ describe('/api/v1/admin auth + role gate', () => {
     ['get', '/api/v1/admin/interests'],
     ['delete', '/api/v1/admin/interests/9'],
     ['post', '/api/v1/admin/interests/9/delete'],
+    ['get', '/api/v1/admin/posts'],
     ['post', '/api/v1/admin/posts'],
     ['delete', '/api/v1/admin/posts/9'],
     ['delete', '/api/v1/admin/comments/9'],

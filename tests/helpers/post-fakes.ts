@@ -175,6 +175,10 @@ export function createPostWorld() {
       let list = [...posts.values()].filter((p) => canSee(p, viewer));
       if (filters.userId !== undefined) list = list.filter((p) => p.userId === filters.userId);
       if (filters.type) list = list.filter((p) => p.type === filters.type);
+      if (filters.source) list = list.filter((p) => p.source === filters.source);
+      if (filters.authorRole) {
+        list = list.filter((p) => author(p.userId).role === filters.authorRole);
+      }
       if (filters.feed === 'friends' && viewer.id !== null) {
         list = list.filter(
           (p) => p.userId !== viewer.id && friendships.has(pair(p.userId, viewer.id!)),

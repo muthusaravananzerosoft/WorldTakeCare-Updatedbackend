@@ -130,6 +130,10 @@ export interface PostListFilters {
   feed?: 'all' | 'friends' | undefined;
   /** Only posts saved by this user (GET /posts/saved). */
   savedBy?: number | undefined;
+  /** Filter by provenance (GET /posts?source=) — 'app' community feed, 'admin' official posts. */
+  source?: PostSource | undefined;
+  /** Only posts authored by accounts with this role (GET /admin/posts manager). */
+  authorRole?: PostAuthor['role'] | undefined;
 }
 
 export interface PostResult {

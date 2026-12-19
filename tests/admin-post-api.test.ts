@@ -61,6 +61,35 @@ const MP4 = Buffer.from([
   0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d, 0, 0, 0, 0,
 ]);
 
+describe('GET /api/v1/admin/posts — the posts manager', () => {
+  it('requires a Bearer token and an admin role', async () => {
+    expect((await request(app).get('/api/v1/admin/posts')).status).toBe(401);
+    expect((await request(app).get('/api/v1/admin/posts').set(memberAuth)).status).toBe(403);
+  });
+
+  it('lists posts authored by any admin account', async () => {
+    const query = vi
+      .spyOn(databaseClient, 'query')
+      .mockResolvedValueOnce([POST_ROW] as never) // page rows
+      .mockResolvedValueOnce([{ total: 1 }] as never); // count
+    const res = await request(app).get('/api/v1/admin/posts').set(adminAuth);
+    expect(res.status).toBe(200);
+    expect(res.body.data.posts[0]).toMatchObject({ id: 42, source: 'admin' });
+    expect(res.body.data.total).toBe(1);
+    // SQL must restrict to admin authors — not just the caller's own posts.
+    expect(String(query.mock.calls[0]![0])).toContain("u.role = 'admin'");
+  });
+
+  it('rejects bad filters', async () => {
+    expect((await request(app).get('/api/v1/admin/posts?source=bogus').set(adminAuth)).status).toBe(
+      400,
+    );
+    expect((await request(app).get('/api/v1/admin/posts?type=reel').set(adminAuth)).status).toBe(
+      400,
+    );
+  });
+});
+
 describe('POST /api/v1/admin/posts — auth gate', () => {
   it('requires a Bearer token', async () => {
     const res = await request(app).post('/api/v1/admin/posts').send(STORY);

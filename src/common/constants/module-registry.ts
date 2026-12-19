@@ -261,7 +261,7 @@ export const MODULES = [
     basePath: '/posts',
     status: 'implemented',
     summary:
-      'Stories + statuses with public/friends/private visibility, one uploaded image or video (shared /image endpoint plus dedicated /photo and /video endpoints), likes, saves, reports and one-level comment replies. Owner-or-admin edit/delete; auto reading-time. Admin Posts API: POST /admin/posts reuses the same contract/media pipeline and marks rows source=\'admin\' so admin-authored posts stay identifiable.',
+      'Stories + statuses with public/friends/private visibility, one uploaded image or video (shared /image endpoint plus dedicated /photo and /video endpoints), likes, saves, reports and one-level comment replies. Owner-or-admin edit/delete; auto reading-time. Admin Posts API: POST /admin/posts reuses the same contract/media pipeline and marks rows source=\'admin\'; GET /posts?source= filters the feed (app/admin/legacy), GET /admin/posts lists posts by all admin accounts.',
     legacyFiles: ['user-posts1.php', 'user-posts-add.php', 'user-posts-details.php'],
     legacyTables: ['user_posts', 'user_posts_comments', 'posts', 'post_comments'],
   },
