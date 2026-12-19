@@ -14,6 +14,13 @@ import {
   adminReportsQuerySchema,
   adminRoleBodySchema,
 } from '../validators/admin.validation.js';
+import {
+  adminContentIdParamsSchema,
+  adminContentQuerySchema,
+  contentPageCreateSchema,
+  contentPageUpdateSchema,
+} from '../validators/content.validation.js';
+import { contentController } from '../controllers/content.controller.js';
 
 /**
  * Back-office API — every route requires an authenticated admin
@@ -108,3 +115,49 @@ adminRouter.delete('/posts/:id', memberParams, asyncHandler(adminController.dele
 adminRouter.delete('/comments/:id', memberParams, asyncHandler(adminController.deleteComment));
 adminRouter.post('/posts/:id/delete', memberParams, asyncHandler(adminController.deletePost));
 adminRouter.post('/comments/:id/delete', memberParams, asyncHandler(adminController.deleteComment));
+
+// CMS pages (legacy /wt/node.php): list/create/read/update, publish/unpublish
+// toggles, and delete — all JSON; bodies are sanitized HTML.
+adminRouter.get(
+  '/content/pages',
+  validate({ query: adminContentQuerySchema }),
+  asyncHandler(contentController.listPagesAdmin),
+);
+adminRouter.post(
+  '/content/pages',
+  validate({ body: contentPageCreateSchema }),
+  asyncHandler(contentController.createPage),
+);
+const contentPageParams = validate({ params: adminContentIdParamsSchema });
+adminRouter.get('/content/pages/:id', contentPageParams, asyncHandler(contentController.getPageAdmin));
+const contentPageWriteSchema = {
+  params: adminContentIdParamsSchema,
+  body: contentPageUpdateSchema,
+};
+adminRouter.put(
+  '/content/pages/:id',
+  validate(contentPageWriteSchema),
+  asyncHandler(contentController.updatePage),
+);
+// POST aliases — shared hosts' ModSecurity often 403s PUT/DELETE before Node.
+adminRouter.post(
+  '/content/pages/:id',
+  validate(contentPageWriteSchema),
+  asyncHandler(contentController.updatePage),
+);
+adminRouter.post(
+  '/content/pages/:id/publish',
+  contentPageParams,
+  asyncHandler(contentController.publishPage),
+);
+adminRouter.post(
+  '/content/pages/:id/unpublish',
+  contentPageParams,
+  asyncHandler(contentController.unpublishPage),
+);
+adminRouter.delete('/content/pages/:id', contentPageParams, asyncHandler(contentController.deletePage));
+adminRouter.post(
+  '/content/pages/:id/delete',
+  contentPageParams,
+  asyncHandler(contentController.deletePage),
+);

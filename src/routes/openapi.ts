@@ -1511,6 +1511,47 @@ export const openApiDocument = {
         },
       },
     },
+    '/content/pages': {
+      get: {
+        tags: ['content'],
+        summary:
+          'Published CMS pages — slug + title list for footers/navigation (About Us, Terms of Use, Privacy Policy). Anonymous; bodies are not included.',
+        operationId: 'listContentPages',
+        responses: {
+          '200': {
+            description:
+              'pages: [{ slug, title, updatedAt }] — published pages only, ordered by slug',
+          },
+        },
+      },
+    },
+    '/content/pages/{slug}': {
+      get: {
+        tags: ['content'],
+        summary:
+          'One published CMS page with its sanitized HTML body (bodyHtml) — render inside a styled container. Anonymous; unpublished pages return 404.',
+        operationId: 'getContentPage',
+        parameters: [
+          {
+            name: 'slug',
+            in: 'path',
+            required: true,
+            schema: { type: 'string', pattern: '^[a-z0-9]+(-[a-z0-9]+)*$', example: 'terms-of-use' },
+          },
+        ],
+        responses: {
+          '200': {
+            description:
+              'page: { slug, title, bodyHtml, image, viewCount, updatedAt } — bodyHtml is sanitized HTML (headings, paragraphs, lists, links, images, tables)',
+            content: {
+              'application/json': { schema: { $ref: '#/components/schemas/PublicContentPageResponse' } },
+            },
+          },
+          '400': { description: 'Invalid slug format' },
+          '404': { description: 'Page not found or not published' },
+        },
+      },
+    },
     '/favorites': {
       get: {
         tags: ['favorites'],
@@ -2467,6 +2508,134 @@ export const openApiDocument = {
         responses: { '200': { description: '{ deleted: true }' }, '404': { description: 'Comment not found' } },
       },
     },
+    '/admin/content/pages': {
+      get: {
+        tags: ['admin'],
+        summary:
+          'List CMS pages (published + drafts) with q (slug/title) and published filters. Legacy /wt/node.php content list.',
+        operationId: 'adminListContentPages',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'q', in: 'query', schema: { type: 'string', maxLength: 100 } },
+          { name: 'published', in: 'query', schema: { type: 'boolean' } },
+          { name: 'page', in: 'query', schema: { type: 'integer', minimum: 1, default: 1 } },
+          { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 50, default: 20 } },
+        ],
+        responses: {
+          '200': {
+            description:
+              'pages: [{ id, slug, title, published, viewCount, updatedAt }] + page/limit/total/totalPages (bodies omitted — fetch by id)',
+          },
+          '401': { description: 'Missing or invalid access token' },
+          '403': { description: 'Admin role required' },
+        },
+      },
+      post: {
+        tags: ['admin'],
+        summary: 'Create a CMS page; bodyHtml is sanitized server-side before storing.',
+        operationId: 'adminCreateContentPage',
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': { schema: { $ref: '#/components/schemas/ContentPageRequest' } },
+          },
+        },
+        responses: {
+          '201': {
+            description: 'Created page',
+            content: {
+              'application/json': { schema: { $ref: '#/components/schemas/ContentPageResponse' } },
+            },
+          },
+          '400': { description: 'Validation failed' },
+          '401': { description: 'Missing or invalid access token' },
+          '403': { description: 'Admin role required' },
+          '409': { description: 'Slug already in use' },
+        },
+      },
+    },
+    '/admin/content/pages/{id}': {
+      get: {
+        tags: ['admin'],
+        summary: 'Full CMS page record for editing (includes bodyHtml).',
+        operationId: 'adminGetContentPage',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        responses: {
+          '200': {
+            description: 'Page record',
+            content: {
+              'application/json': { schema: { $ref: '#/components/schemas/ContentPageResponse' } },
+            },
+          },
+          '404': { description: 'Page not found' },
+        },
+      },
+      put: {
+        tags: ['admin'],
+        summary:
+          'Update any of slug/title/bodyHtml/published (partial). bodyHtml is re-sanitized. POST /admin/content/pages/{id} is the alias for hosts that block PUT.',
+        operationId: 'adminUpdateContentPage',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': { schema: { $ref: '#/components/schemas/ContentPageUpdateRequest' } },
+          },
+        },
+        responses: {
+          '200': {
+            description: 'Updated page',
+            content: {
+              'application/json': { schema: { $ref: '#/components/schemas/ContentPageResponse' } },
+            },
+          },
+          '400': { description: 'Validation failed or empty update' },
+          '404': { description: 'Page not found' },
+          '409': { description: 'Slug already in use' },
+        },
+      },
+      delete: {
+        tags: ['admin'],
+        summary:
+          'Delete a CMS page. POST /admin/content/pages/{id}/delete is the alias for hosts that block DELETE.',
+        operationId: 'adminDeleteContentPage',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        responses: {
+          '200': { description: '{ deleted: true }' },
+          '404': { description: 'Page not found' },
+        },
+      },
+    },
+    '/admin/content/pages/{id}/publish': {
+      post: {
+        tags: ['admin'],
+        summary: 'Publish a page — becomes visible on the public /content/pages endpoints.',
+        operationId: 'adminPublishContentPage',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        responses: {
+          '200': { description: '{ page, changed }' },
+          '404': { description: 'Page not found' },
+        },
+      },
+    },
+    '/admin/content/pages/{id}/unpublish': {
+      post: {
+        tags: ['admin'],
+        summary: 'Unpublish a page — public endpoints return 404 until re-published.',
+        operationId: 'adminUnpublishContentPage',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        responses: {
+          '200': { description: '{ page, changed }' },
+          '404': { description: 'Page not found' },
+        },
+      },
+    },
   },
   components: {
     securitySchemes: {
@@ -3297,6 +3466,96 @@ export const openApiDocument = {
               code: { type: 'string', enum: Object.values(ERROR_CODES) },
               message: { type: 'string' },
               details: {},
+            },
+          },
+          meta: { $ref: '#/components/schemas/ResponseMeta' },
+        },
+      },
+      ContentPageRequest: {
+        type: 'object',
+        required: ['slug', 'title', 'bodyHtml'],
+        properties: {
+          slug: {
+            type: 'string',
+            pattern: '^[a-z0-9]+(-[a-z0-9]+)*$',
+            minLength: 2,
+            maxLength: 120,
+            description: 'Unique URL identifier, e.g. terms-of-use',
+          },
+          title: { type: 'string', minLength: 1, maxLength: 255 },
+          bodyHtml: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 500000,
+            description: 'Page body as HTML — sanitized server-side on save',
+          },
+          published: { type: 'boolean', default: true },
+        },
+      },
+      ContentPageUpdateRequest: {
+        type: 'object',
+        description: 'Partial update — at least one field required',
+        properties: {
+          slug: {
+            type: 'string',
+            pattern: '^[a-z0-9]+(-[a-z0-9]+)*$',
+            minLength: 2,
+            maxLength: 120,
+          },
+          title: { type: 'string', minLength: 1, maxLength: 255 },
+          bodyHtml: { type: 'string', minLength: 1, maxLength: 500000 },
+          published: { type: 'boolean' },
+        },
+      },
+      ContentPage: {
+        type: 'object',
+        properties: {
+          id: { type: 'integer' },
+          slug: { type: 'string' },
+          title: { type: 'string' },
+          bodyHtml: { type: 'string', description: 'Sanitized HTML body' },
+          image: { type: 'string', nullable: true },
+          published: { type: 'boolean' },
+          viewCount: { type: 'integer' },
+          createdBy: { type: 'integer', nullable: true },
+          updatedBy: { type: 'integer', nullable: true },
+          createdAt: { type: 'string', format: 'date-time' },
+          updatedAt: { type: 'string', format: 'date-time' },
+        },
+      },
+      ContentPageResponse: {
+        type: 'object',
+        required: ['success', 'data', 'meta'],
+        properties: {
+          success: { type: 'boolean', const: true },
+          data: {
+            type: 'object',
+            required: ['page'],
+            properties: { page: { $ref: '#/components/schemas/ContentPage' } },
+          },
+          meta: { $ref: '#/components/schemas/ResponseMeta' },
+        },
+      },
+      PublicContentPageResponse: {
+        type: 'object',
+        required: ['success', 'data', 'meta'],
+        properties: {
+          success: { type: 'boolean', const: true },
+          data: {
+            type: 'object',
+            required: ['page'],
+            properties: {
+              page: {
+                type: 'object',
+                properties: {
+                  slug: { type: 'string' },
+                  title: { type: 'string' },
+                  bodyHtml: { type: 'string', description: 'Sanitized HTML body' },
+                  image: { type: 'string', nullable: true },
+                  viewCount: { type: 'integer' },
+                  updatedAt: { type: 'string', format: 'date-time' },
+                },
+              },
             },
           },
           meta: { $ref: '#/components/schemas/ResponseMeta' },

@@ -276,19 +276,29 @@ export const MODULES = [
   {
     name: 'content',
     basePath: '/content',
-    status: 'planned',
-    summary: 'CMS pages/nodes (About, Terms, Privacy, ...), menus and URL aliases.',
+    status: 'implemented',
+    summary:
+      'Admin-managed CMS pages (About Us, Terms of Use, Privacy Policy, ...) in content_pages. ' +
+      'Public GET /content/pages (published list) and GET /content/pages/{slug} (page + sanitized HTML body). ' +
+      'Admin CRUD + publish/unpublish under /admin/content/pages (legacy /wt/node.php). ' +
+      'Menus/world-clock widgets remain legacy.',
     legacyFiles: [
       'index.php',
       'page.tpl.php',
       'node.tpl.php',
+      'about-us.php',
+      'terms-of-use.php',
+      'privacy-policy.php',
       'php/php.inc.php#url_alias',
       'wt/node.php',
+      'wt/include/node.php',
+      'wt/common/save.php',
+      'wt/common/more_action.php',
       'wt/page.php',
       'wt/menu.php',
       'wt/url_alias.php',
     ],
-    legacyTables: ['node', 'node_type', 'page', 'menu', 'url_alias', 'worldclock'],
+    legacyTables: ['node', 'node_type', 'page', 'menu', 'url_alias', 'worldclock', 'content_pages'],
   },
   {
     name: 'contact',
