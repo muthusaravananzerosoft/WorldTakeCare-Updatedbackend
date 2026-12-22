@@ -4,10 +4,12 @@ import type { UserRole } from '../common/constants/auth.constants.js';
 import { adminService } from '../services/admin.service.js';
 import type {
   AdminContactQuery,
+  AdminEmailsQuery,
   AdminInterestsQuery,
   AdminMembersQuery,
   AdminReportResolveBody,
   AdminReportsQuery,
+  BulkMailBody,
 } from '../validators/admin.validation.js';
 
 const body = <T>(res: Response) => res.locals.validated.body as T;
@@ -110,6 +112,15 @@ export const adminController = {
   async deleteComment(req: Request, res: Response) {
     const { id } = params<IdParams>(res);
     sendSuccess(req, res, await adminService.deleteComment(req.user!, id));
+  },
+
+  async listEmails(req: Request, res: Response) {
+    const { q } = query<AdminEmailsQuery>(res);
+    sendSuccess(req, res, await adminService.listEmails(q, page(res)));
+  },
+
+  async sendBulkMail(req: Request, res: Response) {
+    sendSuccess(req, res, await adminService.sendBulkMail(req.user!, body<BulkMailBody>(res)));
   },
 
   async listMemberInterests(req: Request, res: Response) {

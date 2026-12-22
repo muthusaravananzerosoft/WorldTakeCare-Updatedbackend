@@ -15,12 +15,14 @@ import { validate } from '../middleware/validate.middleware.js';
 import {
   adminContactIdParamsSchema,
   adminContactQuerySchema,
+  adminEmailsQuerySchema,
   adminInterestsQuerySchema,
   adminMemberIdParamsSchema,
   adminMembersQuerySchema,
   adminReportResolveSchema,
   adminReportsQuerySchema,
   adminRoleBodySchema,
+  bulkMailSchema,
 } from '../validators/admin.validation.js';
 import {
   adminContentIdParamsSchema,
@@ -119,6 +121,22 @@ adminRouter.get(
 );
 adminRouter.delete('/interests/:id', memberParams, asyncHandler(adminController.deleteInterest));
 adminRouter.post('/interests/:id/delete', memberParams, asyncHandler(adminController.deleteInterest));
+
+// Bulk mail — legacy wt/email-mgmt.php: searchable member-email picker plus a
+// one-message-to-many-recipients sender. Tight limiter: each send fans out to
+// one SMTP call per recipient.
+adminRouter.get(
+  '/emails',
+  validate({ query: adminEmailsQuerySchema }),
+  asyncHandler(adminController.listEmails),
+);
+const bulkMailLimiter = createRateLimiter({ windowMs: 60 * 1000, max: 10 });
+adminRouter.post(
+  '/mail',
+  bulkMailLimiter,
+  validate({ body: bulkMailSchema }),
+  asyncHandler(adminController.sendBulkMail),
+);
 
 // Posts authored by ANY admin account — the manager view. Member-facing
 // rules still apply: ?source / ?type filters, same Post shape as GET /posts.

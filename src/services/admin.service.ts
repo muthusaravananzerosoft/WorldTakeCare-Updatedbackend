@@ -17,6 +17,8 @@ import {
   tokenRepository,
   type TokenRepository,
 } from '../repositories/token.repository.js';
+import { mailSender, type MailSender } from '../integrations/mail/index.js';
+import sanitizeHtml from 'sanitize-html';
 import { commentRepository, type CommentRepository } from '../repositories/post.repository.js';
 import { presenceService } from './presence.service.js';
 import { postService, type PostService } from './post.service.js';
@@ -31,7 +33,41 @@ export interface AdminServiceDeps {
   interests: InterestAdminRepository;
   isOnline: (userId: number) => boolean;
   onlineCount: () => number;
+  mail?: MailSender;
 }
+
+/**
+ * Admin bulk-mail HTML — keeps formatting an editor produces but strips
+ * scripts/iframes/forms before the message ever reaches an inbox.
+ */
+const MAIL_SANITIZE: sanitizeHtml.IOptions = {
+  allowedTags: [
+    'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'br', 'hr', 'div', 'span',
+    'blockquote', 'a', 'ul', 'ol', 'li', 'strong', 'b', 'em', 'i', 'u', 's',
+    'small', 'img', 'figure', 'figcaption',
+    'table', 'thead', 'tbody', 'tr', 'th', 'td',
+  ],
+  allowedAttributes: {
+    a: ['href', 'target', 'rel'],
+    img: ['src', 'alt', 'width', 'height'],
+    td: ['colspan', 'rowspan'],
+    th: ['colspan', 'rowspan'],
+    '*': ['align', 'style'],
+  },
+  allowedStyles: {
+    '*': {
+      'font-size': [/^\d+(?:\.\d+)?(?:px|em|rem|%|pt)$/],
+      'font-weight': [/^\w+$/],
+      'font-style': [/^\w+$/],
+      'text-align': [/^\w+$/],
+      'text-decoration': [/^[\w\s-]+$/],
+      color: [/^#[0-9a-fA-F]{3,8}$/, /^rgb\(/, /^\w+$/],
+      'background-color': [/^#[0-9a-fA-F]{3,8}$/, /^rgb\(/, /^\w+$/],
+    },
+  },
+  allowedSchemes: ['http', 'https', 'mailto'],
+  allowProtocolRelative: false,
+};
 
 const pageMeta = (p: Page<unknown>) => ({
   page: p.page,
@@ -48,6 +84,7 @@ const notFoundInterest = () => AppError.notFound('Interest not found');
 
 export function createAdminService(deps: AdminServiceDeps) {
   const { admin, contactMessages, tokens, comments, posts, interests, isOnline, onlineCount } = deps;
+  const mail = deps.mail ?? mailSender;
 
   async function requireMember(id: number) {
     const member = await admin.findMemberDetail(id);
@@ -200,6 +237,44 @@ export function createAdminService(deps: AdminServiceDeps) {
     async listMemberInterests(q: string | undefined, request: PageRequest) {
       const result = await interests.findMemberInterestPage(q, request);
       return { members: result.items, ...pageMeta(result) };
+    },
+
+    /** Member email picker for the bulk-mail form (active accounts only). */
+    async listEmails(q: string | undefined, request: PageRequest) {
+      const result = await admin.findMemberEmails(q, request);
+      return { emails: result.items, ...pageMeta(result) };
+    },
+
+    /**
+     * Bulk mail — same concept as the legacy wt/email-mgmt.php form: one HTML
+     * message looped out to 'all' active members or an explicit list. Sends
+     * sequentially so an SMTP hiccup surfaces per-recipient, never as a 500.
+     */
+    async sendBulkMail(
+      actor: AuthUser,
+      input: { to: 'all' | string[]; subject: string; message: string },
+    ) {
+      const recipients =
+        input.to === 'all' ? await admin.findAllActiveEmails() : input.to;
+      const emails = [...new Set(recipients.map((e) => e.trim()).filter(Boolean))];
+      if (!emails.length) throw AppError.badRequest('No valid recipients');
+      const html = sanitizeHtml(input.message, MAIL_SANITIZE);
+      const failures: { email: string; error: string }[] = [];
+      let sent = 0;
+      for (const email of emails) {
+        try {
+          await mail.send({
+            to: email,
+            subject: input.subject,
+            html: `<table style="font-family:arial;font-size:12px"><tr><td>${html}</td></tr></table>`,
+          });
+          sent += 1;
+        } catch (error) {
+          failures.push({ email, error: error instanceof Error ? error.message : 'send failed' });
+        }
+      }
+      await audit(actor.id, 'bulk_mail', 0, `subject: "${input.subject}" to ${emails.length} recipient(s), ${sent} sent`);
+      return { requested: emails.length, sent, failed: failures.length, failures };
     },
 
     /** Remove one interest from one member — e.g. a harmful entry, others stay. */

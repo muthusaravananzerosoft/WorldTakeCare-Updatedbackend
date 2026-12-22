@@ -436,6 +436,88 @@ export const openApiDocument = {
         },
       },
     },
+    '/users/me/media': {
+      get: {
+        tags: ['users'],
+        summary:
+          'Own profile media gallery — photos and videos uploaded from Edit Profile "Upload Media". Filter by kind=image|video; paginated.',
+        operationId: 'listMyMedia',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'kind', in: 'query', schema: { type: 'string', enum: ['image', 'video'] } },
+          { name: 'page', in: 'query', schema: { type: 'integer', minimum: 1, default: 1 } },
+          { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 60, default: 30 } },
+        ],
+        responses: {
+          '200': {
+            description:
+              'media: [{ id, userId, kind: "image"|"video", url, mimeType, sizeBytes, createdAt }] + page/limit/total/totalPages',
+          },
+          '401': { description: 'Missing or invalid access token' },
+        },
+      },
+      post: {
+        tags: ['users'],
+        summary:
+          'Upload one gallery item — multipart/form-data with a single `image` OR `video` file field (same rules as post media: JPG/PNG/GIF/WebP ≤15 MB, MP4/MOV/WebM ≤200 MB, signature-verified).',
+        operationId: 'uploadMyMedia',
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            'multipart/form-data': {
+              schema: {
+                type: 'object',
+                properties: {
+                  image: { type: 'string', format: 'binary', description: 'JPG/PNG/GIF/WebP, max 15 MB' },
+                  video: { type: 'string', format: 'binary', description: 'MP4/MOV/WebM, max 200 MB — send image OR video, not both' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '201': { description: 'The created media record: { media: { id, userId, kind, url, mimeType, sizeBytes, createdAt } }' },
+          '400': { description: 'No file attached' },
+          '401': { description: 'Missing or invalid access token' },
+          '413': { description: 'Image > 15 MB / video > 200 MB' },
+          '415': { description: 'Not a valid image or video type' },
+        },
+      },
+    },
+    '/users/me/media/{mediaId}': {
+      delete: {
+        tags: ['users'],
+        summary:
+          'Delete one of the caller\'s gallery items — removes the row and the stored file.',
+        operationId: 'deleteMyMedia',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'mediaId', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
+        responses: {
+          '200': { description: '{ mediaId, deleted: true }' },
+          '401': { description: 'Missing or invalid access token' },
+          '404': { description: 'Media not found or not owned by the caller' },
+        },
+      },
+    },
+    '/users/{id}/media': {
+      get: {
+        tags: ['users'],
+        summary:
+          'A member\'s public profile gallery (photos + videos) — same visibility rules as GET /users/{id}: 404 for deleted/suspended/hidden/non-members.',
+        operationId: 'listMemberMedia',
+        parameters: [
+          { name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } },
+          { name: 'kind', in: 'query', schema: { type: 'string', enum: ['image', 'video'] } },
+          { name: 'page', in: 'query', schema: { type: 'integer', minimum: 1, default: 1 } },
+          { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 60, default: 30 } },
+        ],
+        responses: {
+          '200': { description: 'media: [{ id, userId, kind, url, mimeType, sizeBytes, createdAt }] + page/limit/total/totalPages' },
+          '404': { description: 'Member not found or not publicly visible' },
+        },
+      },
+    },
     '/users/newest': {
       get: {
         tags: ['users'],
@@ -2546,6 +2628,62 @@ export const openApiDocument = {
         security: [{ bearerAuth: [] }],
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
         responses: { '200': { description: '{ deleted: true }' }, '404': { description: 'Post not found' } },
+      },
+    },
+    '/admin/emails': {
+      get: {
+        tags: ['admin'],
+        summary:
+          'Member email picker for bulk mail — active, non-deleted, non-suspended accounts only, searchable by email/name. Legacy wt/emails.php list.',
+        operationId: 'adminListEmails',
+        security: [{ bearerAuth: [] }],
+        parameters: [
+          { name: 'q', in: 'query', schema: { type: 'string', maxLength: 100 }, description: 'Matches email, first name or last name' },
+          { name: 'page', in: 'query', schema: { type: 'integer', minimum: 1, default: 1 } },
+          { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 50, default: 20 } },
+        ],
+        responses: {
+          '200': { description: 'emails: [{ id, email, firstName, lastName }] + page/limit/total/totalPages' },
+          '401': { description: 'Missing or invalid token' },
+          '403': { description: 'Admins only' },
+        },
+      },
+    },
+    '/admin/mail': {
+      post: {
+        tags: ['admin'],
+        summary:
+          'Bulk mail — legacy wt/send-bulk-email.php. Send one HTML message to "all" active members or an explicit recipient list. Body HTML is sanitized (scripts/iframes stripped) then wrapped in the simple table shell; per-recipient send — one failure never aborts the batch.',
+        operationId: 'adminSendBulkMail',
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['to', 'subject', 'message'],
+                properties: {
+                  to: {
+                    oneOf: [
+                      { type: 'string', enum: ['all'] },
+                      { type: 'array', items: { type: 'string', format: 'email' }, minItems: 1, maxItems: 2000 },
+                    ],
+                    description: '"all" = every active member email, or an explicit address list',
+                  },
+                  subject: { type: 'string', minLength: 1, maxLength: 200 },
+                  message: { type: 'string', minLength: 1, maxLength: 100000, description: 'HTML body' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '200': { description: '{ requested, sent, failed, failures: [{ email, error }] }' },
+          '400': { description: 'Validation failed or no valid recipients' },
+          '401': { description: 'Missing or invalid token' },
+          '403': { description: 'Admins only' },
+        },
       },
     },
     '/admin/comments/{id}': {

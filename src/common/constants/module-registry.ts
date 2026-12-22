@@ -59,7 +59,7 @@ export const MODULES = [
     basePath: '/users',
     status: 'implemented',
     summary:
-      'Own account settings (email + password via /auth/change-password) and the full member profile — personal details, primary/secondary locations, visited countries, currently-visiting country, planning-to-visit countries — under GET/PUT /users/me/profile. The same PUT also handles the profile photo (user.profile_img) and cover image (user.img) via multipart fields or remove* flags. Public GET /users/newest serves the homepage recent-members list and public GET /users/{id} serves the single member profile page (members only, private fields omitted).',
+      'Own account settings (email + password via /auth/change-password) and the full member profile — personal details, primary/secondary locations, visited countries, currently-visiting country, planning-to-visit countries — under GET/PUT /users/me/profile. The same PUT also handles the profile photo (user.profile_img) and cover image (user.img) via multipart fields or remove* flags. Profile media gallery (photos + videos shown on the public profile page) lives under /users/me/media (own) and /users/{id}/media (public). Public GET /users/newest serves the homepage recent-members list and public GET /users/{id} serves the single member profile page (members only, private fields omitted).',
     legacyFiles: [
       'user-save.php?q=account|profile|location',
       'include/user-account.php',
@@ -375,7 +375,7 @@ export const MODULES = [
     basePath: '/admin',
     status: 'implemented',
     summary:
-      'Back-office API (legacy /wt/): dashboard stats, member list/detail with suspend/delete/restore/activate/role-change, member-wise free-text interest moderation (list + per-interest delete), contact message inbox, post report queue resolution, and admin post/comment removal. Audit log on every member action. CMS/blog/lookups remain legacy.',
+      'Back-office API (legacy /wt/): dashboard stats, member list/detail with suspend/delete/restore/activate/role-change, member-wise free-text interest moderation (list + per-interest delete), contact message inbox, post report queue resolution, admin post/comment removal, and bulk mail (GET /admin/emails recipient picker + POST /admin/mail to all members or an explicit list). Audit log on every member action. CMS/blog/lookups remain legacy.',
     legacyFiles: [
       'wt/*.php',
       'wt/common/more_action.php',

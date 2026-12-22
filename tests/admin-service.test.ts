@@ -96,6 +96,20 @@ function fakeAdminRepo(members = new Map<number, AdminMemberDetail>()) {
       audits.push({ adminId, action, targetId, detail });
     }),
     findReportPostId: vi.fn(async (id) => (id === 7 ? 55 : null)),
+    findMemberEmails: vi.fn(async (_s, r) => ({
+      items: [...members.values()].map((m) => ({
+        id: m.id,
+        email: m.email,
+        firstName: m.firstName,
+        lastName: m.lastName,
+      })),
+      page: r.page,
+      pageSize: r.pageSize,
+      totalItems: members.size,
+    })),
+    findAllActiveEmails: vi.fn(async () =>
+      [...members.values()].filter((m) => m.status === 'active').map((m) => m.email),
+    ),
   };
   return { repo, audits };
 }
@@ -348,5 +362,70 @@ describe('adminService interests', () => {
   it('404s deleting an unknown interest', async () => {
     const { svc } = makeService();
     await expect(svc.deleteInterest(ADMIN, 999)).rejects.toMatchObject({ statusCode: 404 });
+  });
+});
+
+describe('adminService bulk mail', () => {
+  it('lists active member emails for the recipient picker', async () => {
+    const { svc } = makeService(new Map([[42, member({ email: 'a@x.com' })]]));
+    const res = await svc.listEmails('a@', { page: 1, pageSize: 20 });
+    expect(res.emails[0]).toMatchObject({ email: 'a@x.com' });
+    expect(res.total).toBe(1);
+  });
+
+  it('sends one message per recipient and reports sent count', async () => {
+    const sent: string[] = [];
+    const mail = { send: vi.fn(async (m: { to: string }) => void sent.push(m.to)) };
+    const members = new Map<number, AdminMemberDetail>([
+      [1, member({ id: 1, email: 'a@x.com' })],
+      [2, member({ id: 2, email: 'b@x.com' })],
+    ]);
+    const { svc, audits } = makeService(members, { mail });
+    const res = await svc.sendBulkMail(ADMIN, {
+      to: 'all',
+      subject: 'Hi',
+      message: '<p>Hello</p>',
+    });
+    expect(res).toMatchObject({ requested: 2, sent: 2, failed: 0 });
+    expect(sent.sort()).toEqual(['a@x.com', 'b@x.com']);
+    expect(audits[0]?.action).toBe('bulk_mail');
+  });
+
+  it('continues past a per-recipient SMTP failure', async () => {
+    const mail = {
+      send: vi.fn(async (m: { to: string }) => {
+        if (m.to === 'bad@x.com') throw new Error('SMTP down');
+      }),
+    };
+    const { svc } = makeService(undefined, { mail });
+    const res = await svc.sendBulkMail(ADMIN, {
+      to: ['ok@x.com', 'bad@x.com'],
+      subject: 'Hi',
+      message: 'x',
+    });
+    expect(res).toMatchObject({ requested: 2, sent: 1, failed: 1 });
+    expect(res.failures[0]).toMatchObject({ email: 'bad@x.com', error: 'SMTP down' });
+  });
+
+  it('rejects an empty recipient list', async () => {
+    const { svc } = makeService(new Map());
+    await expect(
+      svc.sendBulkMail(ADMIN, { to: 'all', subject: 'Hi', message: 'x' }),
+    ).rejects.toMatchObject({ statusCode: 400 });
+  });
+
+  it('strips scripts and iframes from the message body', async () => {
+    const seen: string[] = [];
+    const mail = { send: vi.fn(async (m: { html?: string }) => void seen.push(m.html ?? '')) };
+    const members = new Map([[1, member({ id: 1, email: 'a@x.com' })]]);
+    const { svc } = makeService(members, { mail });
+    await svc.sendBulkMail(ADMIN, {
+      to: 'all',
+      subject: 'Hi',
+      message: '<p>ok</p><script>alert(1)</script><iframe src="x"></iframe>',
+    });
+    expect(seen[0]).toContain('<p>ok</p>');
+    expect(seen[0]).not.toContain('<script');
+    expect(seen[0]).not.toContain('<iframe');
   });
 });

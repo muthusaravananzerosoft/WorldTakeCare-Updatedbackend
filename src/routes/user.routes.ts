@@ -1,11 +1,17 @@
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { AppError } from '../common/errors/app-error.js';
 import { asyncHandler } from '../common/utils/async-handler.js';
+import { memberMediaController } from '../controllers/member-media.controller.js';
 import { profileController } from '../controllers/profile.controller.js';
 import { optionalAuth, requireAuth } from '../middleware/auth.middleware.js';
+import { pickMediaFile, postMediaFields } from '../middleware/post-media.middleware.js';
 import { createRateLimiter } from '../middleware/rate-limit.middleware.js';
 import { createUpload } from '../middleware/upload.middleware.js';
 import { validate } from '../middleware/validate.middleware.js';
+import {
+  memberMediaIdParamSchema,
+  memberMediaQuerySchema,
+} from '../validators/member-media.validation.js';
 import {
   memberIdParamSchema,
   newestMembersQuerySchema,
@@ -22,6 +28,8 @@ import {
  * `coverImage` files.
  */
 const writeLimiter = createRateLimiter({ windowMs: 60 * 1000, max: 20 });
+/** Gallery uploads are heavier — same write cadence as chat media. */
+const mediaWriteLimiter = createRateLimiter({ windowMs: 60 * 1000, max: 30 });
 /** Images + MP3 background music ride the same multipart PUT; the service validates each field's real signature. */
 const imageUpload = createUpload({
   allowedMimeTypes: ['image/jpeg', 'image/png', 'image/webp', 'audio/mpeg'],
@@ -53,6 +61,39 @@ userRouter.get(
   optionalAuth,
   validate({ query: newestMembersQuerySchema }),
   asyncHandler(profileController.newest),
+);
+
+// Own profile media gallery — declared BEFORE /:id/media so "me" is not eaten
+// by the param route. Same upload contract as posts: a single image or video
+// file field per request (never both).
+userRouter.get(
+  '/me/media',
+  requireAuth,
+  validate({ query: memberMediaQuerySchema }),
+  asyncHandler(memberMediaController.listMine),
+);
+userRouter.post(
+  '/me/media',
+  requireAuth,
+  mediaWriteLimiter,
+  postMediaFields,
+  pickMediaFile,
+  asyncHandler(memberMediaController.upload),
+);
+userRouter.delete(
+  '/me/media/:mediaId',
+  requireAuth,
+  mediaWriteLimiter,
+  validate({ params: memberMediaIdParamSchema }),
+  asyncHandler(memberMediaController.remove),
+);
+
+// Public — a member's photo/video gallery (the media their profile page shows).
+userRouter.get(
+  '/:id/media',
+  optionalAuth,
+  validate({ params: memberIdParamSchema, query: memberMediaQuerySchema }),
+  asyncHandler(memberMediaController.listPublic),
 );
 
 // Public — single member profile page (dob/zip/timezone hidden; 404 unless

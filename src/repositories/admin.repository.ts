@@ -30,6 +30,13 @@ export interface AdminRepository {
   audit(adminId: number, action: string, targetUserId: number, detail?: string | null): Promise<void>;
   /** Post id behind a report — needed before remove_content can delete it. */
   findReportPostId(reportId: number): Promise<number | null>;
+  /** Member emails for the bulk-mail recipient picker (active accounts only). */
+  findMemberEmails(
+    search: string | undefined,
+    request: PageRequest,
+  ): Promise<Page<{ id: number; email: string; firstName: string; lastName: string }>>;
+  /** Every active member email — the "send to all" recipient list. */
+  findAllActiveEmails(): Promise<string[]>;
 }
 
 export interface InterestAdminRepository {
@@ -210,6 +217,40 @@ export const adminRepository: AdminRepository = {
       where.params,
     );
     return { items: rows.map(mapMember), page, pageSize, totalItems };
+  },
+
+  async findMemberEmails(search, { page, pageSize }) {
+    const params: unknown[] = [];
+    let where = 'u.active = 1 AND u.isdel = 0 AND u.suspend = 0';
+    if (search) {
+      where += ' AND (u.email LIKE ? OR u.fname LIKE ? OR u.lname LIKE ?)';
+      const like = `%${search}%`;
+      params.push(like, like, like);
+    }
+    const rows = await databaseClient.query<{
+      use_id: number;
+      email: string;
+      fname: string;
+      lname: string;
+    }>(
+      `SELECT u.use_id, u.email, u.fname, u.lname FROM \`user\` u
+        WHERE ${where} ORDER BY u.email ASC LIMIT ? OFFSET ?`,
+      [...params, pageSize, (page - 1) * pageSize],
+    );
+    const totalItems = await count(`SELECT COUNT(*) AS total FROM \`user\` u WHERE ${where}`, params);
+    return {
+      items: rows.map((r) => ({ id: r.use_id, email: r.email, firstName: r.fname, lastName: r.lname })),
+      page,
+      pageSize,
+      totalItems,
+    };
+  },
+
+  async findAllActiveEmails() {
+    const rows = await databaseClient.query<{ email: string }>(
+      'SELECT email FROM `user` u WHERE u.active = 1 AND u.isdel = 0 AND u.suspend = 0 ORDER BY u.email',
+    );
+    return rows.map((r) => r.email);
   },
 
   async findMemberDetail(id) {

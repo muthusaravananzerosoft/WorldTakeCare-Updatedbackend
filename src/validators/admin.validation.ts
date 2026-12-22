@@ -39,6 +39,19 @@ export const adminInterestsQuerySchema = paginationSchema.extend({
   q: z.string().trim().max(100).optional(),
 });
 
+export const adminEmailsQuerySchema = paginationSchema.extend({
+  q: z.string().trim().max(100).optional(),
+});
+
+/** Bulk mail — to: 'all' active members, or an explicit recipient list. */
+export const bulkMailSchema = z.object({
+  to: z.union([z.literal('all'), z.array(z.string().trim().email()).min(1).max(2000)]),
+  subject: z.string().trim().min(1).max(200),
+  message: z.string().min(1).max(100000),
+});
+
+export type BulkMailBody = z.infer<typeof bulkMailSchema>;
+export type AdminEmailsQuery = z.infer<typeof adminEmailsQuerySchema>;
 export type AdminMembersQuery = z.infer<typeof adminMembersQuerySchema>;
 export type AdminContactQuery = z.infer<typeof adminContactQuerySchema>;
 export type AdminReportsQuery = z.infer<typeof adminReportsQuerySchema>;
