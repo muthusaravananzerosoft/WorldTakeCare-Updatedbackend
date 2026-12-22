@@ -63,6 +63,12 @@ export interface ChatRepository {
   markRead(conversationId: number, userId: number, messageId: number): Promise<void>;
   latestMessageId(conversationId: number): Promise<number | null>;
   deleteForUser(messageId: number, userId: number): Promise<void>;
+  /**
+   * Clear chat "for me": hides every current message for `userId` by moving
+   * their cleared-before pointer (and read/delivered receipts) to the latest
+   * message. Messages sent afterwards become visible again.
+   */
+  clearConversation(conversationId: number, userId: number): Promise<void>;
   unreadTotal(userId: number): Promise<number>;
 
   // ---- attachments ----
@@ -124,9 +130,16 @@ interface MessageRow {
 const MESSAGE_COLUMNS =
   'm.msg_id, m.conv_id, m.sender_id, m.kind, m.body, m.meta, m.client_msg_id, m.created_at, m.edited_at, m.deleted_for_all_at';
 
-/** Messages the user deleted "for me" are hidden everywhere for that user. */
+/**
+ * Messages hidden for a given user: "deleted for me" rows plus everything at or
+ * below their clear-chat pointer (`cleared_before_message_id`). Two placeholders,
+ * both bound to the viewer's user id.
+ */
 const VISIBLE_TO_USER = `NOT EXISTS (SELECT 1 FROM chat_message_deletions d
-  WHERE d.msg_id = m.msg_id AND d.user_id = ?)`;
+  WHERE d.msg_id = m.msg_id AND d.user_id = ?)
+  AND m.msg_id > COALESCE((SELECT cp.cleared_before_message_id
+    FROM chat_conversation_participants cp
+    WHERE cp.conv_id = m.conv_id AND cp.user_id = ?), 0)`;
 
 function parseMeta(value: MessageRow['meta']): Record<string, unknown> | null {
   if (value === null || value === undefined) return null;
@@ -257,14 +270,16 @@ export const chatRepository: ChatRepository = {
          JOIN chat_conversation_participants o ON o.conv_id = c.conv_id AND o.user_id <> p.user_id
          JOIN \`user\` u ON u.use_id = o.user_id
         WHERE p.user_id = ? AND c.last_message_id IS NOT NULL
+          AND c.last_message_id > p.cleared_before_message_id
         ORDER BY c.last_message_at DESC, c.conv_id DESC
         LIMIT ? OFFSET ?`,
-      [userId, userId, userId, userId, limit, offset],
+      [userId, userId, userId, userId, userId, userId, limit, offset],
     );
     const totals = await databaseClient.query<{ total: number | string }>(
       `SELECT COUNT(*) AS total FROM chat_conversation_participants p
          JOIN chat_conversations c ON c.conv_id = p.conv_id
-        WHERE p.user_id = ? AND c.last_message_id IS NOT NULL`,
+        WHERE p.user_id = ? AND c.last_message_id IS NOT NULL
+          AND c.last_message_id > p.cleared_before_message_id`,
       [userId],
     );
     return {
@@ -296,7 +311,7 @@ export const chatRepository: ChatRepository = {
       `SELECT ${MESSAGE_COLUMNS} FROM chat_messages m
         WHERE m.conv_id = ? AND m.msg_id < ? AND ${VISIBLE_TO_USER}
         ORDER BY m.msg_id DESC LIMIT ?`,
-      [conversationId, before ?? Number.MAX_SAFE_INTEGER, userId, limit],
+      [conversationId, before ?? Number.MAX_SAFE_INTEGER, userId, userId, limit],
     );
     return rows.map(mapMessage);
   },
@@ -306,7 +321,7 @@ export const chatRepository: ChatRepository = {
       `SELECT ${MESSAGE_COLUMNS} FROM chat_messages m
         WHERE m.conv_id = ? AND m.msg_id > ? AND ${VISIBLE_TO_USER}
         ORDER BY m.msg_id ASC LIMIT ?`,
-      [conversationId, after, userId, limit],
+      [conversationId, after, userId, userId, limit],
     );
     return rows.map(mapMessage);
   },
@@ -398,6 +413,20 @@ export const chatRepository: ChatRepository = {
     );
   },
 
+  async clearConversation(conversationId, userId) {
+    await databaseClient.execute(
+      `UPDATE chat_conversation_participants p
+          SET p.cleared_before_message_id = (
+                SELECT COALESCE(MAX(m.msg_id), 0) FROM chat_messages m WHERE m.conv_id = p.conv_id),
+              p.last_read_message_id = GREATEST(p.last_read_message_id, (
+                SELECT COALESCE(MAX(m.msg_id), 0) FROM chat_messages m WHERE m.conv_id = p.conv_id)),
+              p.last_delivered_message_id = GREATEST(p.last_delivered_message_id, (
+                SELECT COALESCE(MAX(m.msg_id), 0) FROM chat_messages m WHERE m.conv_id = p.conv_id))
+        WHERE p.conv_id = ? AND p.user_id = ?`,
+      [conversationId, userId],
+    );
+  },
+
   async unreadTotal(userId) {
     const rows = await databaseClient.query<{ total: number | string | null }>(
       `SELECT COUNT(*) AS total
@@ -405,7 +434,7 @@ export const chatRepository: ChatRepository = {
          JOIN chat_messages m ON m.conv_id = p.conv_id
         WHERE p.user_id = ? AND m.msg_id > p.last_read_message_id AND m.sender_id <> ?
           AND m.deleted_for_all_at IS NULL AND ${VISIBLE_TO_USER}`,
-      [userId, userId, userId],
+      [userId, userId, userId, userId],
     );
     return Number(rows[0]?.total ?? 0);
   },
@@ -542,7 +571,7 @@ export const chatRepository: ChatRepository = {
          JOIN chat_messages m ON m.msg_id = p.msg_id
         WHERE p.conv_id = ? AND ${VISIBLE_TO_USER}
         ORDER BY p.created_at DESC`,
-      [conversationId, userId],
+      [conversationId, userId, userId],
     );
     return rows.map((r) => ({
       message: mapMessage(r),
@@ -558,7 +587,7 @@ export const chatRepository: ChatRepository = {
           AND m.deleted_for_all_at IS NULL AND m.kind IN ('text', 'image', 'video', 'file')
           AND m.body LIKE ? ESCAPE '\\\\'
         ORDER BY m.msg_id DESC LIMIT ?`,
-      [conversationId, before ?? Number.MAX_SAFE_INTEGER, userId, `%${q}%`, limit],
+      [conversationId, before ?? Number.MAX_SAFE_INTEGER, userId, userId, `%${q}%`, limit],
     );
     return rows.map(mapMessage);
   },

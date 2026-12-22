@@ -550,6 +550,17 @@ export function createChatService(deps: ChatServiceDeps) {
       return { messageId, conversationId: message.conversationId, deleted: true };
     },
 
+    /**
+     * Clear chat "for me": hides the conversation row and all current messages
+     * for the requester only. The other participant keeps the history, and the
+     * thread reappears in the inbox if they send a new message.
+     */
+    async deleteConversation(userId: number, conversationId: number) {
+      await requireMembership(conversationId, userId);
+      await chat.clearConversation(conversationId, userId);
+      return { conversationId, deleted: true };
+    },
+
     async unreadTotal(userId: number) {
       return { unreadTotal: await chat.unreadTotal(userId) };
     },

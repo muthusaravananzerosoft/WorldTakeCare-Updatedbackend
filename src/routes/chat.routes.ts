@@ -115,6 +115,13 @@ chatRouter.put(
   validate({ params: conversationIdParamSchema, body: messageIdParamBodySchema }),
   asyncHandler(chatController.unpinMessage),
 );
+// Clear the whole conversation for the requester ("delete chat for me").
+chatRouter.delete(
+  '/conversations/:id',
+  writeLimiter,
+  validate({ params: conversationIdParamSchema }),
+  asyncHandler(chatController.deleteConversation),
+);
 chatRouter.post(
   '/conversations/:id/read',
   writeLimiter,

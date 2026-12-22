@@ -20,6 +20,7 @@ export function createFakeStore(users: ChatParty[], connections: [number, number
   const participants: ConversationParticipantRecord[] = [];
   const messages: ChatMessage[] = [];
   const deletions = new Set<string>();
+  const clearedBefore = new Map<string, number>();
   const attachments = new Map<number, ChatAttachmentRecord>();
   const reactions = new Map<string, MessageReaction>();
   const pins = new Map<string, { pinnedBy: number; pinnedAt: string }>();
@@ -30,7 +31,9 @@ export function createFakeStore(users: ChatParty[], connections: [number, number
   let nextAtt = 1;
   let nextCall = 1;
 
-  const visible = (m: ChatMessage, userId: number) => !deletions.has(`${m.id}:${userId}`);
+  const visible = (m: ChatMessage, userId: number) =>
+    !deletions.has(`${m.id}:${userId}`) &&
+    m.id > (clearedBefore.get(`${m.conversationId}:${userId}`) ?? 0);
   const part = (c: number, u: number) =>
     participants.find((p) => p.conversationId === c && p.userId === u);
 
@@ -131,6 +134,18 @@ export function createFakeStore(users: ChatParty[], connections: [number, number
     },
     async deleteForUser(id, u) {
       deletions.add(`${id}:${u}`);
+    },
+    async clearConversation(c, u) {
+      const latest = Math.max(
+        0,
+        ...messages.filter((m) => m.conversationId === c).map((m) => m.id),
+      );
+      clearedBefore.set(`${c}:${u}`, latest);
+      const p = part(c, u);
+      if (p) {
+        p.lastReadMessageId = Math.max(p.lastReadMessageId, latest);
+        p.lastDeliveredMessageId = Math.max(p.lastDeliveredMessageId, latest);
+      }
     },
     async unreadTotal(u) {
       return participants

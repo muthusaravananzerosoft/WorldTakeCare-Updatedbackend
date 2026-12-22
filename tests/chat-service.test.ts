@@ -152,4 +152,32 @@ describe('chat service', () => {
       canMessage: true,
     });
   });
+
+  it('deleteConversation clears the thread for me only and it reappears on new messages', async () => {
+    const { chat } = setup();
+    const conv = (await chat.openDirect(12, 25)).id;
+    await chat.sendMessage(12, { conversationId: conv, text: 'hi' });
+    await chat.sendMessage(25, { conversationId: conv, text: 'hey' });
+
+    const result = await chat.deleteConversation(12, conv);
+    expect(result).toMatchObject({ conversationId: conv, deleted: true });
+
+    // Cleared for me: no inbox row, no history, no unread.
+    expect((await chat.listConversations(12, 1, 20)).conversations).toHaveLength(0);
+    expect((await chat.getMessages(12, conv, { limit: 10 })).messages).toHaveLength(0);
+    expect((await chat.unreadTotal(12)).unreadTotal).toBe(0);
+
+    // The other participant keeps everything.
+    expect((await chat.listConversations(25, 1, 20)).conversations).toHaveLength(1);
+    expect((await chat.getMessages(25, conv, { limit: 10 })).messages).toHaveLength(2);
+
+    // A new message brings the conversation back with only the new content.
+    await chat.sendMessage(25, { conversationId: conv, text: 'back?' });
+    expect((await chat.listConversations(12, 1, 20)).conversations).toHaveLength(1);
+    expect((await chat.getMessages(12, conv, { limit: 10 })).messages.map((m) => m.body)).toEqual([
+      'back?',
+    ]);
+
+    await expect(chat.deleteConversation(99, conv)).rejects.toMatchObject({ statusCode: 404 });
+  });
 });

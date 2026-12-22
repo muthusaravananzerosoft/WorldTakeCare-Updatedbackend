@@ -20,6 +20,7 @@ export const CHAT_EVENTS = {
   MESSAGE_REACTION: 'message:reaction',
   MESSAGE_PINNED: 'message:pinned',
   MESSAGE_UNPINNED: 'message:unpinned',
+  CONVERSATION_DELETED: 'conversation:deleted',
   // message:delivered / message:read / typing:* are also pushed server → client
   MESSAGE_DELIVERED: 'message:delivered',
   MESSAGE_READ: 'message:read',

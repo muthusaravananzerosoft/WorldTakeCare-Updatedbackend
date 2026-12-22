@@ -165,6 +165,16 @@ export const chatController = {
     sendSuccess(req, res, result);
   },
 
+  /** Clear the conversation for the requester only; other participants keep it. */
+  async deleteConversation(req: Request, res: Response) {
+    const { id } = params<{ id: number }>(res);
+    const result = await chatService.deleteConversation(req.user!.id, id);
+    realtimeGateway.toUser(req.user!.id, CHAT_EVENTS.CONVERSATION_DELETED, {
+      conversationId: id,
+    });
+    sendSuccess(req, res, result);
+  },
+
   async unreadCount(req: Request, res: Response) {
     sendSuccess(req, res, await chatService.unreadTotal(req.user!.id));
   },

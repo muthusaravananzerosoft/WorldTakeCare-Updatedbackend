@@ -1727,6 +1727,21 @@ export const openApiDocument = {
         },
       },
     },
+    '/chat/conversations/{id}': {
+      delete: {
+        tags: ['chat'],
+        summary:
+          'Clear the conversation for me — hides it from my inbox and all current history; reappears when the other party sends a new message',
+        operationId: 'deleteConversation',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer', minimum: 1 } }],
+        responses: {
+          '200': { description: '{ conversationId, deleted }' },
+          '401': { description: 'Missing or invalid token' },
+          '404': { description: 'Conversation not found' },
+        },
+      },
+    },
     '/chat/conversations/{id}/messages': {
       get: {
         tags: ['chat'],
