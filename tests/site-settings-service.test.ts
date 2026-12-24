@@ -10,7 +10,6 @@ const MP4 = Buffer.concat([Buffer.alloc(4), Buffer.from('ftyp'), Buffer.from('is
 function fakeSettings() {
   const map = new Map<string, string | null>([
     ['intro_video_url', null],
-    ['worldclock_embed', '<iframe src="x"></iframe>'],
   ]);
   const repo: SiteSettingsRepository = {
     getAll: vi.fn(async () => ({
@@ -44,14 +43,15 @@ describe('siteSettingsService', () => {
     const svc = createSiteSettingsService({ settings: repo });
     const res = await svc.getPublic();
     expect(res.settings.introVideoUrl).toBeNull();
-    expect(res.settings.worldclockEmbed).toContain('<iframe');
   });
 
-  it('updates the embed code', async () => {
+  it('updates and clears intro_video_url', async () => {
     const { repo } = fakeSettings();
     const svc = createSiteSettingsService({ settings: repo });
-    const res = await svc.update({ worldclockEmbed: '<iframe src="y"></iframe>' });
-    expect(res.settings.worldclockEmbed).toBe('<iframe src="y"></iframe>');
+    const res = await svc.update({ introVideoUrl: '/uploads/site/x.mp4' });
+    expect(res.settings.introVideoUrl).toBe('/uploads/site/x.mp4');
+    const cleared = await svc.update({ introVideoUrl: null });
+    expect(cleared.settings.introVideoUrl).toBeNull();
   });
 
   it('uploads an intro video and sets intro_video_url', async () => {

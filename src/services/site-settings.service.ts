@@ -11,7 +11,6 @@ import { validatePostMedia } from './post.service.js';
 
 export interface SiteSettings {
   introVideoUrl: string | null;
-  worldclockEmbed: string | null;
 }
 
 interface SiteSettingsServiceDeps {
@@ -19,13 +18,12 @@ interface SiteSettingsServiceDeps {
   storage?: MediaStorage;
 }
 
-function toPublic(rows: Record<'intro_video_url' | 'worldclock_embed', string | null>): SiteSettings {
-  return { introVideoUrl: rows.intro_video_url, worldclockEmbed: rows.worldclock_embed };
+function toPublic(rows: Record<'intro_video_url', string | null>): SiteSettings {
+  return { introVideoUrl: rows.intro_video_url };
 }
 
 /**
- * Admin-managed site settings — the sticky "Play Video" intro video and the
- * "Time around the world" embed (legacy worldclock.embed_code).
+ * Admin-managed site settings — the sticky "Play Video" intro video.
  */
 export function createSiteSettingsService(deps: SiteSettingsServiceDeps) {
   const { settings } = deps;
@@ -53,7 +51,7 @@ export function createSiteSettingsService(deps: SiteSettingsServiceDeps) {
   }
 
   return {
-    /** Public site settings — consumed by the sticky video button + world-clock widget. */
+    /** Public site settings — consumed by the sticky video button. */
     async getPublic() {
       return { settings: toPublic(await settings.getAll()) };
     },
@@ -65,15 +63,11 @@ export function createSiteSettingsService(deps: SiteSettingsServiceDeps) {
 
     async update(input: {
       introVideoUrl?: string | null | undefined;
-      worldclockEmbed?: string | null | undefined;
     }) {
       if (input.introVideoUrl !== undefined) {
         const before = (await settings.getAll()).intro_video_url;
         await settings.set('intro_video_url', input.introVideoUrl);
         if (before && before !== input.introVideoUrl) await deleteStoredFile(before);
-      }
-      if (input.worldclockEmbed !== undefined) {
-        await settings.set('worldclock_embed', input.worldclockEmbed);
       }
       return { settings: toPublic(await settings.getAll()) };
     },

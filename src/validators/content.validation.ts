@@ -48,7 +48,6 @@ export type ContentPageUpdateBody = z.infer<typeof contentPageUpdateSchema>;
 export const siteSettingsUpdateSchema = z
   .object({
     introVideoUrl: z.string().trim().max(500).nullable().optional(),
-    worldclockEmbed: z.string().max(8000).nullable().optional(),
   })
   .refine((v) => Object.values(v).some((f) => f !== undefined), {
     message: 'At least one field is required',

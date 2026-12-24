@@ -2690,10 +2690,10 @@ export const openApiDocument = {
       get: {
         tags: ['content'],
         summary:
-          'Public site settings — introVideoUrl (sticky "Play Video" button; null = frontend bundled fallback) and worldclockEmbed ("Time around the world" iframe, legacy worldclock.embed_code).',
+          'Public site settings — introVideoUrl (sticky "Play Video" button; null = frontend bundled fallback).',
         operationId: 'getSiteSettings',
         responses: {
-          '200': { description: '{ settings: { introVideoUrl: string|null, worldclockEmbed: string|null } }' },
+          '200': { description: '{ settings: { introVideoUrl: string|null } }' },
         },
       },
     },
@@ -2776,7 +2776,7 @@ export const openApiDocument = {
         summary: 'Read site settings (same payload as GET /content/site).',
         operationId: 'adminGetSiteSettings',
         security: [{ bearerAuth: [] }],
-        responses: { '200': { description: '{ settings: { introVideoUrl, worldclockEmbed } }' } },
+        responses: { '200': { description: '{ settings: { introVideoUrl } }' } },
       },
       put: {
         tags: ['admin'],
@@ -2790,7 +2790,6 @@ export const openApiDocument = {
                 type: 'object',
                 properties: {
                   introVideoUrl: { type: ['string', 'null'], maxLength: 500 },
-                  worldclockEmbed: { type: ['string', 'null'], maxLength: 8000 },
                 },
               },
             },
