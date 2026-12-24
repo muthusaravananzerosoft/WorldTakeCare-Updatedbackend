@@ -50,6 +50,29 @@ export const bulkMailSchema = z.object({
   message: z.string().min(1).max(100000),
 });
 
+const traitValueField = z
+  .string()
+  .trim()
+  .min(1)
+  .max(80)
+  .regex(/^[a-z0-9]+(?:_[a-z0-9]+)*$/, 'Use lowercase snake_case (e.g. pet_lover)');
+
+export const traitCreateSchema = z.object({
+  label: z.string().trim().min(1).max(120),
+  value: traitValueField.optional(),
+  sortOrder: z.coerce.number().int().min(0).max(9999).optional(),
+  active: z.boolean().optional(),
+});
+
+export const traitUpdateSchema = z.object({
+  label: z.string().trim().min(1).max(120).optional(),
+  value: traitValueField.optional(),
+  sortOrder: z.coerce.number().int().min(0).max(9999).optional(),
+  active: z.boolean().optional(),
+});
+
+export type TraitCreateBody = z.infer<typeof traitCreateSchema>;
+export type TraitUpdateBody = z.infer<typeof traitUpdateSchema>;
 export type BulkMailBody = z.infer<typeof bulkMailSchema>;
 export type AdminEmailsQuery = z.infer<typeof adminEmailsQuerySchema>;
 export type AdminMembersQuery = z.infer<typeof adminMembersQuerySchema>;

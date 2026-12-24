@@ -375,7 +375,7 @@ export const MODULES = [
     basePath: '/admin',
     status: 'implemented',
     summary:
-      'Back-office API (legacy /wt/): dashboard stats, member list/detail with suspend/delete/restore/activate/role-change, member-wise free-text interest moderation (list + per-interest delete), contact message inbox, post report queue resolution, admin post/comment removal, and bulk mail (GET /admin/emails recipient picker + POST /admin/mail to all members or an explicit list). Audit log on every member action. CMS/blog/lookups remain legacy.',
+      'Back-office API (legacy /wt/): dashboard stats, member list/detail with suspend/delete/restore/activate/role-change, member-wise free-text interest moderation (list + per-interest delete), contact message inbox, post report queue resolution, admin post/comment removal, bulk mail (GET /admin/emails picker + POST /admin/mail), trait management (/admin/traits CRUD feeding GET /reference/options), and site settings (/admin/site-settings — sticky intro video upload + worldclock embed, legacy wt/clock.php). Audit log on every member action. CMS/blog/lookups remain legacy.',
     legacyFiles: [
       'wt/*.php',
       'wt/common/more_action.php',

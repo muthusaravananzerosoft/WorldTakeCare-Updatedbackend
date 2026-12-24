@@ -12,6 +12,7 @@ import { contentPageSlugParamsSchema } from '../validators/content.validation.js
 export const contentRouter = Router();
 
 contentRouter.get('/', contentController.info);
+contentRouter.get('/site', asyncHandler(contentController.siteSettings));
 contentRouter.get('/pages', asyncHandler(contentController.listPages));
 contentRouter.get(
   '/pages/:slug',

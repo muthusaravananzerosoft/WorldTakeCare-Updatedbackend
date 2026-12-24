@@ -2686,6 +2686,141 @@ export const openApiDocument = {
         },
       },
     },
+    '/content/site': {
+      get: {
+        tags: ['content'],
+        summary:
+          'Public site settings — introVideoUrl (sticky "Play Video" button; null = frontend bundled fallback) and worldclockEmbed ("Time around the world" iframe, legacy worldclock.embed_code).',
+        operationId: 'getSiteSettings',
+        responses: {
+          '200': { description: '{ settings: { introVideoUrl: string|null, worldclockEmbed: string|null } }' },
+        },
+      },
+    },
+    '/admin/traits': {
+      get: {
+        tags: ['admin'],
+        summary: 'All profile traits incl. inactive — the admin manager list (active-only subset feeds GET /reference/options).',
+        operationId: 'adminListTraits',
+        security: [{ bearerAuth: [] }],
+        responses: {
+          '200': { description: 'traits: [{ id, value, label, sortOrder, active }]' },
+          '401': { description: 'Missing or invalid token' },
+          '403': { description: 'Admins only' },
+        },
+      },
+      post: {
+        tags: ['admin'],
+        summary: 'Create a trait. value is optional — auto-slugified from the label (e.g. "Pet Lover" → pet_lover).',
+        operationId: 'adminCreateTrait',
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['label'],
+                properties: {
+                  label: { type: 'string', minLength: 1, maxLength: 120 },
+                  value: { type: 'string', pattern: '^[a-z0-9]+(_[a-z0-9]+)*$', maxLength: 80 },
+                  sortOrder: { type: 'integer', minimum: 0 },
+                  active: { type: 'boolean' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '201': { description: 'The created trait' },
+          '409': { description: 'Value already exists' },
+        },
+      },
+    },
+    '/admin/traits/{id}': {
+      put: {
+        tags: ['admin'],
+        summary: 'Update a trait label/value/sortOrder/active. POST /admin/traits/{id} is the alias for hosts that block PUT.',
+        operationId: 'adminUpdateTrait',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        requestBody: {
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                properties: {
+                  label: { type: 'string', minLength: 1, maxLength: 120 },
+                  value: { type: 'string', pattern: '^[a-z0-9]+(_[a-z0-9]+)*$', maxLength: 80 },
+                  sortOrder: { type: 'integer', minimum: 0 },
+                  active: { type: 'boolean' },
+                },
+              },
+            },
+          },
+        },
+        responses: { '200': { description: 'Updated trait' }, '404': { description: 'Not found' }, '409': { description: 'Value already exists' } },
+      },
+      delete: {
+        tags: ['admin'],
+        summary: 'Delete a trait. POST /admin/traits/{id}/delete is the alias. Members keep stored values; labels fall back to humanized text.',
+        operationId: 'adminDeleteTrait',
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
+        responses: { '200': { description: '{ deleted: true }' }, '404': { description: 'Not found' } },
+      },
+    },
+    '/admin/site-settings': {
+      get: {
+        tags: ['admin'],
+        summary: 'Read site settings (same payload as GET /content/site).',
+        operationId: 'adminGetSiteSettings',
+        security: [{ bearerAuth: [] }],
+        responses: { '200': { description: '{ settings: { introVideoUrl, worldclockEmbed } }' } },
+      },
+      put: {
+        tags: ['admin'],
+        summary: 'Update site settings — null clears a key, omitted keys stay untouched. POST alias for hosts that block PUT.',
+        operationId: 'adminUpdateSiteSettings',
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                properties: {
+                  introVideoUrl: { type: ['string', 'null'], maxLength: 500 },
+                  worldclockEmbed: { type: ['string', 'null'], maxLength: 8000 },
+                },
+              },
+            },
+          },
+        },
+        responses: { '200': { description: 'Updated settings' } },
+      },
+    },
+    '/admin/site-settings/video': {
+      post: {
+        tags: ['admin'],
+        summary: 'Upload the sticky-button intro video — multipart `video` field, MP4/MOV/WebM ≤200 MB, signature-checked. Sets intro_video_url to the stored file.',
+        operationId: 'adminUploadIntroVideo',
+        security: [{ bearerAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            'multipart/form-data': {
+              schema: { type: 'object', properties: { video: { type: 'string', format: 'binary' } } },
+            },
+          },
+        },
+        responses: {
+          '200': { description: 'Updated settings with the new introVideoUrl' },
+          '400': { description: 'No file attached or not a video' },
+          '413': { description: 'Video > 200 MB' },
+          '415': { description: 'Not a valid MP4/MOV/WebM' },
+        },
+      },
+    },
     '/admin/comments/{id}': {
       delete: {
         tags: ['admin'],

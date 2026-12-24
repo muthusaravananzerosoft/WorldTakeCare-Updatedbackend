@@ -20,7 +20,7 @@ export type MaritalStatus =
   | 'widowed'
   | 'offline';
 
-export type ProfileTrait = 'non_smoker' | 'vegetarian' | 'tourist_guide';
+export type ProfileTrait = string;
 
 export type LookingToMeet = 'man' | 'woman' | 'man_or_woman' | 'other';
 

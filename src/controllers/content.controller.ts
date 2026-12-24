@@ -2,6 +2,7 @@ import type { Request, Response } from 'express';
 import { HTTP_STATUS } from '../common/constants/http-status.constants.js';
 import { sendSuccess } from '../common/responses/api-response.js';
 import { contentService } from '../services/content.service.js';
+import { siteSettingsService } from '../services/site-settings.service.js';
 import type {
   AdminContentQuery,
   ContentPageCreateBody,
@@ -33,6 +34,11 @@ export const contentController = {
   async getPage(req: Request, res: Response) {
     const { slug } = params<SlugParams>(res);
     sendSuccess(req, res, await contentService.getPublicPage(slug));
+  },
+
+  /** GET /content/site — public site settings (intro video URL, world-clock embed). */
+  async siteSettings(req: Request, res: Response) {
+    sendSuccess(req, res, await siteSettingsService.getPublic());
   },
 
   // ---------- admin ----------

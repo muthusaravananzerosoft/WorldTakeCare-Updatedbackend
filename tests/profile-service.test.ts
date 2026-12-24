@@ -204,6 +204,13 @@ function fakeReference() {
     raceExists: vi.fn(async (id: number) => id === 2),
     heightExists: vi.fn(async (id: number) => id === 14),
     educationExists: vi.fn(async (id: number) => id === 5),
+    listTraits: vi.fn(async () => [
+      { id: 1, value: 'fitness', label: 'Fitness', sortOrder: 11, active: true },
+    ]),
+    traitValueExists: vi.fn(async () => false),
+    insertTrait: vi.fn(async () => 27),
+    updateTrait: vi.fn(async () => true),
+    deleteTrait: vi.fn(async () => true),
   };
   return reference;
 }

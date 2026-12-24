@@ -43,3 +43,15 @@ export const contentPageUpdateSchema = z
 export type AdminContentQuery = z.infer<typeof adminContentQuerySchema>;
 export type ContentPageCreateBody = z.infer<typeof contentPageCreateSchema>;
 export type ContentPageUpdateBody = z.infer<typeof contentPageUpdateSchema>;
+
+/** Admin site-settings update — null clears a key, omitted keys stay untouched. */
+export const siteSettingsUpdateSchema = z
+  .object({
+    introVideoUrl: z.string().trim().max(500).nullable().optional(),
+    worldclockEmbed: z.string().max(8000).nullable().optional(),
+  })
+  .refine((v) => Object.values(v).some((f) => f !== undefined), {
+    message: 'At least one field is required',
+  });
+
+export type SiteSettingsUpdateBody = z.infer<typeof siteSettingsUpdateSchema>;

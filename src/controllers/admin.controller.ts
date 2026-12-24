@@ -2,6 +2,8 @@ import type { Request, Response } from 'express';
 import { sendSuccess } from '../common/responses/api-response.js';
 import type { UserRole } from '../common/constants/auth.constants.js';
 import { adminService } from '../services/admin.service.js';
+import { referenceService } from '../services/reference.service.js';
+import { siteSettingsService } from '../services/site-settings.service.js';
 import type {
   AdminContactQuery,
   AdminEmailsQuery,
@@ -10,7 +12,11 @@ import type {
   AdminReportResolveBody,
   AdminReportsQuery,
   BulkMailBody,
+  TraitCreateBody,
+  TraitUpdateBody,
 } from '../validators/admin.validation.js';
+import type { SiteSettingsUpdateBody } from '../validators/content.validation.js';
+import { HTTP_STATUS } from '../common/constants/http-status.constants.js';
 
 const body = <T>(res: Response) => res.locals.validated.body as T;
 const params = <T>(res: Response) => res.locals.validated.params as T;
@@ -121,6 +127,45 @@ export const adminController = {
 
   async sendBulkMail(req: Request, res: Response) {
     sendSuccess(req, res, await adminService.sendBulkMail(req.user!, body<BulkMailBody>(res)));
+  },
+
+  // ---------- site settings (intro video + world-clock embed) ----------
+
+  async getSiteSettings(req: Request, res: Response) {
+    sendSuccess(req, res, await siteSettingsService.getAdmin());
+  },
+
+  async updateSiteSettings(req: Request, res: Response) {
+    sendSuccess(req, res, await siteSettingsService.update(body<SiteSettingsUpdateBody>(res)));
+  },
+
+  async uploadIntroVideo(req: Request, res: Response) {
+    sendSuccess(req, res, await siteSettingsService.uploadIntroVideo(req.file));
+  },
+
+  // ---------- trait management ----------
+
+  async listTraits(req: Request, res: Response) {
+    sendSuccess(req, res, await referenceService.listTraitsAdmin());
+  },
+
+  async createTrait(req: Request, res: Response) {
+    sendSuccess(
+      req,
+      res,
+      await referenceService.createTrait(body<TraitCreateBody>(res)),
+      HTTP_STATUS.CREATED,
+    );
+  },
+
+  async updateTrait(req: Request, res: Response) {
+    const { id } = params<IdParams>(res);
+    sendSuccess(req, res, await referenceService.updateTrait(id, body<TraitUpdateBody>(res)));
+  },
+
+  async deleteTrait(req: Request, res: Response) {
+    const { id } = params<IdParams>(res);
+    sendSuccess(req, res, await referenceService.deleteTrait(id));
   },
 
   async listMemberInterests(req: Request, res: Response) {

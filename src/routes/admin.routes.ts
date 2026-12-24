@@ -29,7 +29,9 @@ import {
   adminContentQuerySchema,
   contentPageCreateSchema,
   contentPageUpdateSchema,
+  siteSettingsUpdateSchema,
 } from '../validators/content.validation.js';
+import { traitCreateSchema, traitUpdateSchema } from '../validators/admin.validation.js';
 import { contentController } from '../controllers/content.controller.js';
 import { adminPostsQuerySchema, createPostBodySchema } from '../validators/post.validation.js';
 
@@ -121,6 +123,34 @@ adminRouter.get(
 );
 adminRouter.delete('/interests/:id', memberParams, asyncHandler(adminController.deleteInterest));
 adminRouter.post('/interests/:id/delete', memberParams, asyncHandler(adminController.deleteInterest));
+
+// Trait management — members' profile trait options, previously hardcoded.
+adminRouter.get('/traits', asyncHandler(adminController.listTraits));
+adminRouter.post(
+  '/traits',
+  validate({ body: traitCreateSchema }),
+  asyncHandler(adminController.createTrait),
+);
+const traitWriteSchema = { params: adminMemberIdParamsSchema, body: traitUpdateSchema };
+adminRouter.put('/traits/:id', validate(traitWriteSchema), asyncHandler(adminController.updateTrait));
+adminRouter.post('/traits/:id', validate(traitWriteSchema), asyncHandler(adminController.updateTrait));
+adminRouter.delete('/traits/:id', memberParams, asyncHandler(adminController.deleteTrait));
+adminRouter.post('/traits/:id/delete', memberParams, asyncHandler(adminController.deleteTrait));
+
+// Site settings — legacy wt/clock.php worldclock embed + the sticky intro video.
+adminRouter.get('/site-settings', asyncHandler(adminController.getSiteSettings));
+const siteSettingsSchema = { body: siteSettingsUpdateSchema };
+adminRouter.put('/site-settings', validate(siteSettingsSchema), asyncHandler(adminController.updateSiteSettings));
+adminRouter.post('/site-settings', validate(siteSettingsSchema), asyncHandler(adminController.updateSiteSettings));
+const siteMediaLimiter = createRateLimiter({ windowMs: 60 * 1000, max: 10 });
+adminRouter.post(
+  '/site-settings/video',
+  siteMediaLimiter,
+  postMediaFields,
+  cleanupUploadTempFiles,
+  pickMediaFile,
+  asyncHandler(adminController.uploadIntroVideo),
+);
 
 // Bulk mail — legacy wt/email-mgmt.php: searchable member-email picker plus a
 // one-message-to-many-recipients sender. Tight limiter: each send fans out to
