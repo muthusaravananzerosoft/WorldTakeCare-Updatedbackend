@@ -1,9 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { AppError } from '../common/errors/app-error.js';
 import {
+  CHINESE_ZODIAC,
   LOOKING_TO_MEET_OPTIONS,
   RELIGION_OTHER_ID,
   TRAIT_OPTIONS,
+  ZODIAC_CUTOFF_DAYS,
+  ZODIAC_SIGNS,
   maritalStatusId,
   maritalStatusValue,
   religionOption,
@@ -104,12 +107,6 @@ function isLeapYear(year: number): boolean {
 
 /** Western sun sign from a dob epoch — month-day only, year unused. Cutoffs
  *  match legacy get_sun_sign (php.inc.php): Aquarius Jan 21–Feb 19 etc. */
-const ZODIAC_CUTOFF_DAYS = [20, 19, 20, 20, 21, 21, 23, 23, 23, 23, 22, 22];
-const ZODIAC_SIGNS = [
-  'Capricorn', 'Aquarius', 'Pisces', 'Aries', 'Taurus', 'Gemini',
-  'Cancer', 'Leo', 'Virgo', 'Libra', 'Scorpio', 'Sagittarius',
-];
-
 function zodiacFor(epoch: number | null): string | null {
   if (!epoch || epoch <= 0) return null;
   const d = new Date(epoch * 1000);
@@ -120,10 +117,6 @@ function zodiacFor(epoch: number | null): string | null {
 }
 
 /** Chinese year-animal — legacy get_moon_sign (php.inc.php): 1997 = Ox. */
-const CHINESE_ZODIAC = [
-  'Ox', 'Rat', 'Pig', 'Dog', 'Rooster', 'Monkey',
-  'Sheep', 'Horse', 'Snake', 'Dragon', 'Rabbit', 'Tiger',
-];
 
 function zodiacSigns(epoch: number | null): ZodiacSigns | null {
   const roman = zodiacFor(epoch);
@@ -131,6 +124,33 @@ function zodiacSigns(epoch: number | null): ZodiacSigns | null {
   const year = new Date(epoch * 1000).getFullYear();
   const chinese = CHINESE_ZODIAC[(((1997 - year) % 12) + 12) % 12]!;
   return { chinese, roman };
+}
+
+/**
+ * Parses a member-saved zodiac override (user.zodiac, JSON pair).
+ * Invalid/garbage values are ignored so the dob derivation stays the default.
+ */
+export function parseZodiacOverride(raw: string | null): ZodiacSigns | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as { chinese?: unknown; roman?: unknown };
+    const chinese = parsed.chinese;
+    const roman = parsed.roman;
+    if (
+      typeof chinese === 'string' && (CHINESE_ZODIAC as readonly string[]).includes(chinese) &&
+      typeof roman === 'string' && (ZODIAC_SIGNS as readonly string[]).includes(roman)
+    ) {
+      return { chinese, roman };
+    }
+  } catch {
+    // fall through — bad JSON is treated as "no override"
+  }
+  return null;
+}
+
+/** Effective zodiac for display — stored member choice wins over dob derivation. */
+function effectiveZodiac(epoch: number | null, stored: string | null): ZodiacSigns | null {
+  return parseZodiacOverride(stored) ?? zodiacSigns(epoch);
 }
 
 function mapLocation(
@@ -283,7 +303,7 @@ export function createProfileService(deps: ProfileServiceDeps) {
         sex: sexValue(row.sex) as MemberProfile['personal']['sex'],
         dob: epochToIsoDate(row.dob),
         age: calcAge(row.dob),
-        zodiac: zodiacSigns(row.dob),
+        zodiac: effectiveZodiac(row.dob, row.zodiac),
         countryOfBirth: row.fdob_con_id
           ? { id: row.fdob_con_id, code: row.cob_code, name: row.cob_name ?? '' }
           : null,
@@ -432,6 +452,9 @@ export function createProfileService(deps: ProfileServiceDeps) {
     }
     if (p.writeSomething !== undefined) columns.write_something = p.writeSomething;
     if (p.about !== undefined) columns.about = p.about;
+    if (p.zodiac !== undefined) {
+      columns.zodiac = p.zodiac === null ? null : JSON.stringify(p.zodiac);
+    }
     return columns;
   }
 

@@ -62,6 +62,7 @@ function baseRow(overrides: Partial<ProfileUserRow> = {}): ProfileUserRow {
     s_con_code: 'CA',
     s_con_name: 'Canada',
     s_sta_name: 'Ontario',
+    zodiac: null,
     ...overrides,
   };
 }
@@ -282,6 +283,41 @@ describe('profile service', () => {
     expect(profile.visitingCountries.map((c) => c.code)).toEqual(['IN']);
     expect(profile.planningCountries.map((c) => c.code)).toEqual(['CA', 'AM']);
     expect(profile.profileImage).toBeNull();
+  });
+
+  it('prefers a saved zodiac override over the dob-derived pair', async () => {
+    const { profiles } = fakeProfiles(
+      baseRow({ zodiac: JSON.stringify({ chinese: 'Dragon', roman: 'Leo' }) }),
+    );
+    const svc = createProfileService({ profiles, reference: fakeReference(), storage: fakeStorage().storage, favorites: fakeFavorites() });
+
+    const { profile } = await svc.getProfile(861);
+
+    expect(profile.personal.zodiac).toEqual({ chinese: 'Dragon', roman: 'Leo' });
+  });
+
+  it('persists and clears the zodiac override via the personal section', async () => {
+    const { profiles, writes } = fakeProfiles();
+    const svc = createProfileService({ profiles, reference: fakeReference(), storage: fakeStorage().storage, favorites: fakeFavorites() });
+
+    await svc.updateProfile(861, {
+      personal: { firstName: 'A', lastName: 'B', zodiac: { chinese: 'Rabbit', roman: 'Aries' } },
+    });
+    expect(writes[0]!.columns.zodiac).toBe(JSON.stringify({ chinese: 'Rabbit', roman: 'Aries' }));
+
+    await svc.updateProfile(861, {
+      personal: { firstName: 'A', lastName: 'B', zodiac: null },
+    });
+    expect(writes[1]!.columns.zodiac).toBeNull();
+  });
+
+  it('falls back to the dob-derived pair when the stored override is garbage', async () => {
+    const { profiles } = fakeProfiles(baseRow({ zodiac: 'not-json' }));
+    const svc = createProfileService({ profiles, reference: fakeReference(), storage: fakeStorage().storage, favorites: fakeFavorites() });
+
+    const { profile } = await svc.getProfile(861);
+
+    expect(profile.personal.zodiac).toEqual({ chinese: 'Horse', roman: 'Capricorn' });
   });
 
   it('404s when the user does not exist', async () => {

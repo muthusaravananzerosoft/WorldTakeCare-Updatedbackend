@@ -98,3 +98,20 @@ export function religionOption(id: number | null): { id: number; name: string } 
   const found = RELIGION_OPTIONS.find((o) => o.id === id);
   return found ? { id: found.id, name: found.name } : null;
 }
+
+/**
+ * Western (sun) signs, index 0 = Capricorn — the legacy get_sun_sign table.
+ * ZODIAC_CUTOFF_DAYS[m] is the last day of month m still mapped to ZODIAC_SIGNS[m];
+ * later days fall through to the next sign.
+ */
+export const ZODIAC_SIGNS = [
+  'Capricorn', 'Aquarius', 'Pisces', 'Aries', 'Taurus', 'Gemini',
+  'Cancer', 'Leo', 'Virgo', 'Libra', 'Scorpio', 'Sagittarius',
+] as const;
+export const ZODIAC_CUTOFF_DAYS = [20, 19, 20, 20, 21, 21, 23, 23, 23, 23, 22, 22] as const;
+
+/** Chinese (moon) signs — legacy get_moon_sign table, anchor: 1997 = Ox. */
+export const CHINESE_ZODIAC = [
+  'Ox', 'Rat', 'Pig', 'Dog', 'Rooster', 'Monkey',
+  'Sheep', 'Horse', 'Snake', 'Dragon', 'Rabbit', 'Tiger',
+] as const;

@@ -59,6 +59,8 @@ export interface ProfileUserRow {
   s_con_code: string | null;
   s_con_name: string | null;
   s_sta_name: string | null;
+  /** Optional member-saved zodiac override (JSON {"chinese","roman"}); null → derive from dob. */
+  zodiac: string | null;
 }
 
 export interface VisitedRow {
@@ -167,7 +169,7 @@ export interface ProfileRepository {
   ): Promise<MemberDiscoveryRow[]>;
 }
 
-const PROFILE_SELECT = `SELECT u.fname, u.lname, u.profile_img, u.img, u.bg_music, u.sex, u.dob, u.marital_status, u.languages, u.\`other\`,
+const PROFILE_SELECT = `SELECT u.fname, u.lname, u.profile_img, u.img, u.bg_music, u.sex, u.dob, u.zodiac, u.marital_status, u.languages, u.\`other\`,
        u.looking_to_meet, u.write_something, u.about,
        u.fdob_con_id, u.frac_id, u.reli_id, u.other_religion, u.fhei_id, u.fedu_id,
        u.fdob_nationality_id,

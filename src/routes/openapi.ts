@@ -3095,6 +3095,22 @@ export const openApiDocument = {
           lookingToMeetOther: { type: 'string', maxLength: 50, nullable: true, description: "Required when lookingToMeet = 'other'" },
           writeSomething: { type: 'string', nullable: true },
           about: { type: 'string', nullable: true },
+          zodiac: {
+            type: 'object',
+            nullable: true,
+            required: ['chinese', 'roman'],
+            properties: {
+              chinese: {
+                type: 'string',
+                enum: ['Ox', 'Rat', 'Pig', 'Dog', 'Rooster', 'Monkey', 'Sheep', 'Horse', 'Snake', 'Dragon', 'Rabbit', 'Tiger'],
+              },
+              roman: {
+                type: 'string',
+                enum: ['Capricorn', 'Aquarius', 'Pisces', 'Aries', 'Taurus', 'Gemini', 'Cancer', 'Leo', 'Virgo', 'Libra', 'Scorpio', 'Sagittarius'],
+              },
+            },
+            description: 'Member-picked zodiac override — null restores the dob-derived pair; absent leaves the stored value untouched',
+          },
         },
       },
       UpdateProfileRequest: {

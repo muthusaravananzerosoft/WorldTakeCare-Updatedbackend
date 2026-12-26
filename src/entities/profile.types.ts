@@ -140,6 +140,8 @@ export interface PersonalInput {
   lookingToMeetOther?: string | null;
   writeSomething?: string | null;
   about?: string | null;
+  /** Member-picked zodiac override; null clears back to the dob-derived pair. */
+  zodiac?: ZodiacSigns | null;
 }
 
 export interface VisitedCountryInput {
@@ -192,7 +194,7 @@ export interface PersonalProfile {
   /** ISO date YYYY-MM-DD. */
   dob: string | null;
   age: number | null;
-  /** Derived from dob — never stored, always recomputed. Null when dob unset. */
+  /** Effective signs — the member's saved override wins, else derived from dob. Null when dob unset. */
   zodiac: ZodiacSigns | null;
   countryOfBirth: CountryRef | null;
   race: NamedOption | null;

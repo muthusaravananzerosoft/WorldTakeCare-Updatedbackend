@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  CHINESE_ZODIAC,
   MARITAL_STATUS_OPTIONS,
   MAX_INTEREST_LENGTH,
   MAX_INTERESTS,
@@ -10,6 +11,7 @@ import {
   MAX_TRAITS,
   MAX_VISITING_COUNTRIES,
   RELIGION_OTHER_ID,
+  ZODIAC_SIGNS,
 } from '../common/constants/profile.constants.js';
 
 const nameSchema = z
@@ -94,6 +96,13 @@ const personalSchema = z
     lookingToMeetOther: z.string().trim().max(50).nullish(),
     writeSomething: z.string().max(20000).nullish(),
     about: z.string().max(20000).nullish(),
+    /** Member-picked zodiac (Edit Profile field); null restores the dob-derived pair. */
+    zodiac: z
+      .object({
+        chinese: z.enum(CHINESE_ZODIAC),
+        roman: z.enum(ZODIAC_SIGNS),
+      })
+      .nullish(),
   })
   .refine((data) => data.religionId !== RELIGION_OTHER_ID || !!data.otherReligion?.trim(), {
     message: 'otherReligion is required when religion is Other',
