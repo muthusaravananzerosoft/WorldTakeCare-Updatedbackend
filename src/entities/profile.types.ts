@@ -276,6 +276,23 @@ export interface MemberListItem {
   isFavorite: boolean;
 }
 
+// ---- Birthdays (GET /users/birthdays) ----------------------------------------
+
+/** One card in the birthdays list — MemberListItem plus the zodiac derived
+ *  from the member's dob month-day (year is never exposed). */
+export interface BirthdayListItem extends MemberListItem {
+  zodiac: string | null;
+}
+
+/** GET /users/birthdays response — today's birthdays plus, for authed
+ *  callers whose own birthday is today, members sharing that birthday
+ *  (legacy user-friends-bday "celebrating with you" list). */
+export interface BirthdayList {
+  members: BirthdayListItem[];
+  isMyBirthday: boolean;
+  shared: BirthdayListItem[];
+}
+
 // ---- Interest matching (GET /discovery/members/matches) ---------------------
 
 export type InterestMatchType = 'TEACHING_MATCH' | 'STRONG_MATCH' | 'GENERAL_MATCH';

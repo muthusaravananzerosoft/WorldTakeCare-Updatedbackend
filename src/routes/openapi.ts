@@ -539,6 +539,27 @@ export const openApiDocument = {
         },
       },
     },
+    '/users/birthdays': {
+      get: {
+        tags: ['users'],
+        summary:
+          "Today's birthdays — active members whose dob month-day matches today (Feb-29 birthdays included on Mar-1 of non-leap years; legacy front_member_birthdays). Optional Bearer auth: isFavorite reflects the caller, and a caller whose own birthday is today also gets isMyBirthday + shared — members sharing their month-day (legacy user-friends-bday).",
+        operationId: 'birthdayMembers',
+        parameters: [
+          {
+            name: 'limit',
+            in: 'query',
+            schema: { type: 'integer', minimum: 1, maximum: 50, default: 15 },
+          },
+        ],
+        responses: {
+          '200': {
+            description:
+              '{ members: member cards + zodiac, isMyBirthday, shared: member cards + zodiac }',
+          },
+        },
+      },
+    },
     '/users/{id}': {
       get: {
         tags: ['users'],

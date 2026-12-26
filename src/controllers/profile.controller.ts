@@ -13,6 +13,11 @@ export const profileController = {
     sendSuccess(req, res, await profileService.newestMembers(limit, req.user?.id));
   },
 
+  async birthdays(req: Request, res: Response) {
+    const { limit } = query<{ limit: number }>(res);
+    sendSuccess(req, res, await profileService.birthdayMembers(limit, req.user?.id));
+  },
+
   async publicMember(req: Request, res: Response) {
     const { id } = params<{ id: number }>(res);
     sendSuccess(req, res, await profileService.getPublicMember(id, req.user?.id));

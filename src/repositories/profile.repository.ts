@@ -135,6 +135,12 @@ export interface ProfileRepository {
   /** Newest active members for the public homepage list (members only). */
   findNewestMembers(limit: number): Promise<NewestMemberRow[]>;
   /**
+   * Active members whose dob month-day matches one of the given "MM-DD" keys
+   * (legacy front_member_birthdays — passing both ['03-01','02-29'] folds
+   * Feb-29 birthdays into Mar-1 on non-leap years).
+   */
+  findBirthdayMembers(monthDays: string[], limit: number): Promise<NewestMemberRow[]>;
+  /**
    * Public member detail row — null when the user is missing, inactive,
    * deleted, suspended, hidden (marital_status 9) or not a member.
    */
@@ -478,6 +484,26 @@ export const profileRepository: ProfileRepository = {
         ORDER BY u.registered DESC
         LIMIT ?`,
       [limit],
+    );
+  },
+
+  async findBirthdayMembers(monthDays, limit) {
+    if (monthDays.length === 0) return [];
+    return databaseClient.query<NewestMemberRow>(
+      `SELECT u.use_id, u.username, u.fname, u.lname, u.profile_img, u.sex, u.dob,
+              c.con_id, c.code AS con_code, c.name AS con_name,
+              (o.is_member IS NOT NULL) AS online
+         FROM \`user\` u
+         LEFT JOIN countries c ON c.con_id = u.fdob_con_id
+         LEFT JOIN online_users o ON o.is_member = u.use_id
+        WHERE u.active = 1 AND u.isdel = 0 AND u.suspend = 0
+          AND COALESCE(u.role, 'member') = 'member'
+          AND (u.roles IS NULL OR u.roles <> 1)
+          AND u.dob > 0
+          AND FROM_UNIXTIME(u.dob, '%m-%d') IN (${monthDays.map(() => '?').join(', ')})
+        ORDER BY u.registered DESC
+        LIMIT ?`,
+      [...monthDays, limit],
     );
   },
 

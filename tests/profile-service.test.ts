@@ -119,6 +119,34 @@ function fakeProfiles(row: ProfileUserRow | null = baseRow()) {
         online: 0,
       },
     ]),
+    findBirthdayMembers: vi.fn(async () => [
+      {
+        use_id: 864,
+        username: 'arun_k',
+        fname: 'Arun',
+        lname: 'Kumar',
+        profile_img: 'https://api.test/uploads/member-photos/864/pic.png',
+        sex: 1,
+        dob: Math.floor(Date.UTC(1990, 0, 17) / 1000), // Jan 17 → Capricorn
+        con_id: 102,
+        con_code: 'IN',
+        con_name: 'India',
+        online: 1,
+      },
+      {
+        use_id: 861,
+        username: null,
+        fname: 'Self',
+        lname: 'Viewer',
+        profile_img: null,
+        sex: 2,
+        dob: Math.floor(Date.UTC(1992, 0, 17) / 1000),
+        con_id: null,
+        con_code: null,
+        con_name: null,
+        online: 0,
+      },
+    ]),
     findPublicMemberRow: vi.fn(async () =>
       row ? { ...row, use_id: 875, username: 'muthu_g', online: 1 } : null,
     ),
@@ -586,6 +614,75 @@ describe('profile service', () => {
       profileImage: null,
       online: false,
     });
+  });
+
+  it('lists today\'s birthdays with zodiac for guests (no shared list)', async () => {
+    const { profiles } = fakeProfiles();
+    const svc = createProfileService({
+      profiles,
+      reference: fakeReference(),
+      storage: fakeStorage().storage,
+      favorites: fakeFavorites(),
+    });
+
+    const list = await svc.birthdayMembers(20);
+
+    const now = new Date();
+    const todayKey = `${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const leap = now.getFullYear() % 4 === 0 && (now.getFullYear() % 100 !== 0 || now.getFullYear() % 400 === 0);
+    const expectedDays = !leap && todayKey === '03-01' ? ['03-01', '02-29'] : [todayKey];
+    expect(profiles.findBirthdayMembers).toHaveBeenCalledWith(expectedDays, 20);
+
+    expect(list.isMyBirthday).toBe(false);
+    expect(list.shared).toEqual([]);
+    expect(list.members).toHaveLength(2);
+    expect(list.members[0]).toMatchObject({
+      id: 864,
+      firstName: 'Arun',
+      sex: 'male',
+      country: { id: 102, code: 'IN', name: 'India' },
+      online: true,
+      zodiac: 'Capricorn', // Jan 17
+    });
+  });
+
+  it('flags isMyBirthday and returns the shared list when today is the viewer\'s birthday', async () => {
+    const now = new Date();
+    const todayEpoch = Math.floor(
+      new Date(now.getFullYear() - 30, now.getMonth(), now.getDate()).getTime() / 1000,
+    );
+    const { profiles } = fakeProfiles(baseRow({ dob: todayEpoch }));
+    const svc = createProfileService({
+      profiles,
+      reference: fakeReference(),
+      storage: fakeStorage().storage,
+      favorites: fakeFavorites(),
+    });
+
+    const list = await svc.birthdayMembers(20, 861);
+
+    expect(list.isMyBirthday).toBe(true);
+    // the viewer (861) is filtered out of their own "celebrating with you" list
+    expect(list.shared.map((m) => m.id)).toEqual([864]);
+    expect(list.shared[0]!.zodiac).toBe('Capricorn');
+  });
+
+  it('returns no shared list for an authed viewer whose birthday is not today', async () => {
+    const { profiles } = fakeProfiles(baseRow({ dob: 631152000 })); // 1990-01-01
+    const svc = createProfileService({
+      profiles,
+      reference: fakeReference(),
+      storage: fakeStorage().storage,
+      favorites: fakeFavorites(),
+    });
+
+    const list = await svc.birthdayMembers(20, 861);
+
+    const now = new Date();
+    const isJan1 = now.getMonth() === 0 && now.getDate() === 1;
+    // Only on Jan 1 would this fixture be the viewer's birthday.
+    expect(list.isMyBirthday).toBe(isJan1);
+    if (!isJan1) expect(list.shared).toEqual([]);
   });
 
   it('lists discovery cards and preserves filters and page metadata', async () => {

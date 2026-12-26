@@ -12,6 +12,8 @@ import {
   traitValue,
 } from '../common/constants/profile.constants.js';
 import type {
+  BirthdayList,
+  BirthdayListItem,
   CountryRef,
   LocationInput,
   LocationProfile,
@@ -45,6 +47,7 @@ import type { CardFriendStatus } from '../entities/friend.types.js';
 import type { FavoriteRepository } from '../repositories/favorite.repository.js';
 import { favoriteRepository } from '../repositories/favorite.repository.js';
 import type {
+  NewestMemberRow,
   ProfileRepository,
   ProfileUserRow,
 } from '../repositories/profile.repository.js';
@@ -87,6 +90,31 @@ function calcAge(epoch: number | null): number | null {
       ? 1
       : 0);
   return age >= 0 ? age : null;
+}
+
+/** "MM-DD" key matching legacy date('m-d') / FROM_UNIXTIME(...,'%m-%d'). */
+function monthDayKey(date: Date): string {
+  return `${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+function isLeapYear(year: number): boolean {
+  return year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+}
+
+/** Western zodiac sign from a dob epoch — month-day only, year unused. */
+const ZODIAC_CUTOFF_DAYS = [19, 18, 20, 19, 20, 20, 22, 22, 22, 22, 21, 21];
+const ZODIAC_SIGNS = [
+  'Capricorn', 'Aquarius', 'Pisces', 'Aries', 'Taurus', 'Gemini',
+  'Cancer', 'Leo', 'Virgo', 'Libra', 'Scorpio', 'Sagittarius',
+];
+
+function zodiacFor(epoch: number | null): string | null {
+  if (!epoch || epoch <= 0) return null;
+  const d = new Date(epoch * 1000);
+  const month = d.getMonth();
+  return d.getDate() <= ZODIAC_CUTOFF_DAYS[month]!
+    ? ZODIAC_SIGNS[month]!
+    : ZODIAC_SIGNS[(month + 1) % 12]!;
 }
 
 function mapLocation(
@@ -686,6 +714,65 @@ export function createProfileService(deps: ProfileServiceDeps) {
         isFavorite: favIds.has(Number(r.use_id)),
       }));
       return { members };
+    },
+
+    /**
+     * Birthdays — the legacy "Today's Birthdays" section plus the top-bar
+     * "celebrating with you" list. `members` = active members whose dob
+     * month-day is today (Feb-29 babies are included on Mar-1 of non-leap
+     * years, matching the legacy leap-year intent). `shared` is populated
+     * only for an authed caller whose own birthday is today — members
+     * sharing their month-day (legacy user-friends-bday).
+     */
+    async birthdayMembers(limit: number, viewerId?: number): Promise<BirthdayList> {
+      const toItem = (r: NewestMemberRow, favIds: Set<number>): BirthdayListItem => ({
+        id: Number(r.use_id),
+        username: r.username || null,
+        firstName: r.fname,
+        lastName: r.lname,
+        sex: sexValue(r.sex) as SexValue | null,
+        age: calcAge(r.dob),
+        country: r.con_id
+          ? { id: Number(r.con_id), code: r.con_code, name: r.con_name ?? '' }
+          : null,
+        profileImage: r.profile_img || null,
+        online: Boolean(r.online),
+        isFavorite: favIds.has(Number(r.use_id)),
+        zodiac: zodiacFor(r.dob),
+      });
+
+      const now = new Date();
+      const todayKey = monthDayKey(now);
+      const matchDays = [todayKey];
+      const leap = isLeapYear(now.getFullYear());
+      if (!leap && todayKey === '03-01') matchDays.push('02-29');
+
+      const rows = await profiles.findBirthdayMembers(matchDays, limit);
+      const favIds = await favoriteSet(
+        viewerId,
+        rows.map((r) => Number(r.use_id)),
+      );
+      const members = rows.map((r) => toItem(r, favIds));
+
+      const list: BirthdayList = { members, isMyBirthday: false, shared: [] };
+      if (!viewerId) return list;
+
+      const me = await profiles.findProfileRow(viewerId);
+      const myKey = me?.dob && me.dob > 0 ? monthDayKey(new Date(me.dob * 1000)) : null;
+      const celebratesToday =
+        myKey !== null && (myKey === todayKey || (myKey === '02-29' && !leap && todayKey === '03-01'));
+      if (!myKey || !celebratesToday) return list;
+
+      list.isMyBirthday = true;
+      const sharedRows = (await profiles.findBirthdayMembers([myKey], limit)).filter(
+        (r) => Number(r.use_id) !== viewerId,
+      );
+      const sharedFavs = await favoriteSet(
+        viewerId,
+        sharedRows.map((r) => Number(r.use_id)),
+      );
+      list.shared = sharedRows.map((r) => toItem(r, sharedFavs));
+      return list;
     },
 
     /** Public discovery list — active, visible member profiles only. */

@@ -63,6 +63,16 @@ userRouter.get(
   asyncHandler(profileController.newest),
 );
 
+// Public — today's birthdays (legacy front_member_birthdays); authed callers
+// also get isMyBirthday + shared (legacy user-friends-bday). Declared before
+// /:id so the literal segment is not eaten by the param route.
+userRouter.get(
+  '/birthdays',
+  optionalAuth,
+  validate({ query: newestMembersQuerySchema }),
+  asyncHandler(profileController.birthdays),
+);
+
 // Own profile media gallery — declared BEFORE /:id/media so "me" is not eaten
 // by the param route. Same upload contract as posts: a single image or video
 // file field per request (never both).
