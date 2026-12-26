@@ -32,6 +32,7 @@ import type {
   SexValue,
   UpdateProfileInput,
   VisitedCountry,
+  ZodiacSigns,
 } from '../entities/profile.types.js';
 import {
   dedupeInterests,
@@ -101,8 +102,9 @@ function isLeapYear(year: number): boolean {
   return year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
 }
 
-/** Western zodiac sign from a dob epoch — month-day only, year unused. */
-const ZODIAC_CUTOFF_DAYS = [19, 18, 20, 19, 20, 20, 22, 22, 22, 22, 21, 21];
+/** Western sun sign from a dob epoch — month-day only, year unused. Cutoffs
+ *  match legacy get_sun_sign (php.inc.php): Aquarius Jan 21–Feb 19 etc. */
+const ZODIAC_CUTOFF_DAYS = [20, 19, 20, 20, 21, 21, 23, 23, 23, 23, 22, 22];
 const ZODIAC_SIGNS = [
   'Capricorn', 'Aquarius', 'Pisces', 'Aries', 'Taurus', 'Gemini',
   'Cancer', 'Leo', 'Virgo', 'Libra', 'Scorpio', 'Sagittarius',
@@ -115,6 +117,20 @@ function zodiacFor(epoch: number | null): string | null {
   return d.getDate() <= ZODIAC_CUTOFF_DAYS[month]!
     ? ZODIAC_SIGNS[month]!
     : ZODIAC_SIGNS[(month + 1) % 12]!;
+}
+
+/** Chinese year-animal — legacy get_moon_sign (php.inc.php): 1997 = Ox. */
+const CHINESE_ZODIAC = [
+  'Ox', 'Rat', 'Pig', 'Dog', 'Rooster', 'Monkey',
+  'Sheep', 'Horse', 'Snake', 'Dragon', 'Rabbit', 'Tiger',
+];
+
+function zodiacSigns(epoch: number | null): ZodiacSigns | null {
+  const roman = zodiacFor(epoch);
+  if (roman === null || epoch === null) return null;
+  const year = new Date(epoch * 1000).getFullYear();
+  const chinese = CHINESE_ZODIAC[(((1997 - year) % 12) + 12) % 12]!;
+  return { chinese, roman };
 }
 
 function mapLocation(
@@ -267,6 +283,7 @@ export function createProfileService(deps: ProfileServiceDeps) {
         sex: sexValue(row.sex) as MemberProfile['personal']['sex'],
         dob: epochToIsoDate(row.dob),
         age: calcAge(row.dob),
+        zodiac: zodiacSigns(row.dob),
         countryOfBirth: row.fdob_con_id
           ? { id: row.fdob_con_id, code: row.cob_code, name: row.cob_name ?? '' }
           : null,

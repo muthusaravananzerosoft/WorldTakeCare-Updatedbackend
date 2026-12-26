@@ -177,6 +177,14 @@ export interface LocationProfile {
   timezone: string | null;
 }
 
+/** Zodiac pair derived from dob — legacy user-home.php "Zodiac Sign" row. */
+export interface ZodiacSigns {
+  /** Year-animal cycle (legacy get_moon_sign — 1997 = Ox anchor). */
+  chinese: string;
+  /** Western sun sign (legacy get_sun_sign cutoffs). */
+  roman: string;
+}
+
 export interface PersonalProfile {
   firstName: string;
   lastName: string;
@@ -184,6 +192,8 @@ export interface PersonalProfile {
   /** ISO date YYYY-MM-DD. */
   dob: string | null;
   age: number | null;
+  /** Derived from dob — never stored, always recomputed. Null when dob unset. */
+  zodiac: ZodiacSigns | null;
   countryOfBirth: CountryRef | null;
   race: NamedOption | null;
   religion: NamedOption | null;
@@ -233,7 +243,8 @@ export interface PublicMemberLocation {
 
 /**
  * Public member detail (GET /users/:id) — the member profile minus private
- * fields: `age` is exposed instead of `dob`; zip and timezone are omitted.
+ * fields: `age` and `zodiac` are exposed instead of `dob`; zip and timezone
+ * are omitted.
  * 404 for inactive, deleted, suspended, hidden or non-member rows.
  */
 export interface PublicMemberProfile extends Omit<PersonalProfile, 'dob'> {

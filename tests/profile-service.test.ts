@@ -256,6 +256,8 @@ describe('profile service', () => {
     expect(profile.personal.sex).toBe('male');
     expect(profile.personal.dob).toBe('1990-01-01');
     expect(profile.personal.age).toBeGreaterThanOrEqual(35);
+    // dob 1990-01-01 → legacy get_sun_sign Capricorn + get_moon_sign Horse (1990)
+    expect(profile.personal.zodiac).toEqual({ chinese: 'Horse', roman: 'Capricorn' });
     expect(profile.personal.countryOfBirth).toEqual({ id: 14, code: 'AM', name: 'Armenia' });
     expect(profile.personal.race).toEqual({ id: 2, name: 'Asian' });
     expect(profile.personal.religion).toEqual({ id: 7, name: 'Other' });
