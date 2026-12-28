@@ -18,6 +18,7 @@ import {
   type TokenRepository,
 } from '../repositories/token.repository.js';
 import { mailSender, type MailSender } from '../integrations/mail/index.js';
+import { emailLayout } from '../integrations/mail/email-layout.js';
 import sanitizeHtml from 'sanitize-html';
 import { commentRepository, type CommentRepository } from '../repositories/post.repository.js';
 import { presenceService } from './presence.service.js';
@@ -266,7 +267,11 @@ export function createAdminService(deps: AdminServiceDeps) {
           await mail.send({
             to: email,
             subject: input.subject,
-            html: `<table style="font-family:arial;font-size:12px"><tr><td>${html}</td></tr></table>`,
+            html: emailLayout({
+              title: input.subject,
+              bodyHtml: `<div style="font-size:14px;line-height:1.7;color:#1f2937">${html}</div>`,
+              reason: 'You received this email because you are a registered WorldTaker member.',
+            }),
           });
           sent += 1;
         } catch (error) {

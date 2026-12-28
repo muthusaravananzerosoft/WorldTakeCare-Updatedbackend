@@ -8,6 +8,7 @@ import { AppError } from '../common/errors/app-error.js';
 import { appConfig } from '../config/app.config.js';
 import { env } from '../config/env.config.js';
 import { mailSender } from '../integrations/mail/index.js';
+import { emailLayout, escapeHtml, para } from '../integrations/mail/email-layout.js';
 import type { MailSender } from '../integrations/mail/mail-sender.interface.js';
 import type {
   AuthResult,
@@ -246,10 +247,20 @@ export function createAuthService({
         registeredIp: ip ?? null,
       });
       const token = await createOneTimeToken(user.id, 'activation', ACTIVATION_TOKEN_TTL_MS);
+      const url = `${env.WEB_APP_URL}/activate/?token=${token}`;
       await mail.send({
         to: user.email,
         subject: 'Activate your WorldTaker account',
-        text: `Welcome ${user.firstName}! Activate your account: ${env.WEB_APP_URL}/activate/?token=${token}`,
+        text: `Welcome ${user.firstName}! Activate your account: ${url}`,
+        html: emailLayout({
+          title: 'Welcome to WorldTaker!',
+          bodyHtml:
+            para(`Hi ${escapeHtml(user.firstName)},`) +
+            para('Thanks for joining WorldTaker — the community for solo travelers, explorers and local guides. One last step: confirm your email address to activate your account.'),
+          cta: { label: 'Activate my account', url },
+          hint: `This link expires in 24 hours. If the button doesn't work, copy this link into your browser:<br><a href="${url}" style="color:#0b577a;word-break:break-all">${url}</a>`,
+          reason: 'You received this email because you created a WorldTaker account with this email address.',
+        }),
       });
       return {
         message: 'Registration successful. Please check your email to activate your account.',
@@ -273,10 +284,20 @@ export function createAuthService({
       const user = await users.findByEmail(email);
       if (user?.status === 'pending') {
         const token = await createOneTimeToken(user.id, 'activation', ACTIVATION_TOKEN_TTL_MS);
+        const url = `${env.WEB_APP_URL}/activate/?token=${token}`;
         await mail.send({
           to: user.email,
           subject: 'Activate your WorldTaker account',
-          text: `Activate your account: ${env.WEB_APP_URL}/activate/?token=${token}`,
+          text: `Activate your account: ${url}`,
+          html: emailLayout({
+            title: 'Activate your account',
+            bodyHtml:
+              para(`Hi ${escapeHtml(user.firstName)},`) +
+              para('Here is your new WorldTaker activation link — click the button below to confirm your email address and activate your account.'),
+            cta: { label: 'Activate my account', url },
+            hint: `This link expires in 24 hours. If the button doesn't work, copy this link into your browser:<br><a href="${url}" style="color:#0b577a;word-break:break-all">${url}</a>`,
+            reason: 'You received this email because an activation link was requested for your WorldTaker account.',
+          }),
         });
       }
       // Always identical — the caller cannot learn whether the email exists.
@@ -410,10 +431,20 @@ export function createAuthService({
       const user = await users.findByEmail(email);
       if (user && user.status === 'active') {
         const token = await createOneTimeToken(user.id, 'password_reset', RESET_TOKEN_TTL_MS);
+        const url = `${env.WEB_APP_URL}/reset-password/?token=${token}`;
         await mail.send({
           to: user.email,
           subject: 'Reset your WorldTaker password',
-          text: `Reset your password: ${env.WEB_APP_URL}/reset-password/?token=${token}`,
+          text: `Reset your password: ${url}`,
+          html: emailLayout({
+            title: 'Reset your password',
+            bodyHtml:
+              para(`Hi ${escapeHtml(user.firstName)},`) +
+              para('We received a request to reset your WorldTaker password. Click the button below to choose a new one. If you didn&rsquo;t request this, you can safely ignore this email — your password stays unchanged.'),
+            cta: { label: 'Reset password', url },
+            hint: `This link expires in 1 hour. If the button doesn't work, copy this link into your browser:<br><a href="${url}" style="color:#0b577a;word-break:break-all">${url}</a>`,
+            reason: 'You received this email because a password reset was requested for your WorldTaker account.',
+          }),
         });
       }
       // Always identical — no email enumeration.

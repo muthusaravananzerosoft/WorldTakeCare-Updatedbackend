@@ -2,6 +2,7 @@ import { env } from '../config/env.config.js';
 import type { ContactInput } from '../entities/contact.types.js';
 import type { MailSender } from '../integrations/mail/mail-sender.interface.js';
 import { mailSender } from '../integrations/mail/index.js';
+import { emailLayout, para } from '../integrations/mail/email-layout.js';
 import { contactMessageRepository } from '../repositories/admin.repository.js';
 
 export interface ContactServiceDeps {
@@ -44,10 +45,21 @@ export function createContactService(deps: ContactServiceDeps) {
         replyTo: `${name} <${email}>`,
         subject: `[WorldTaker Contact] ${subject}`,
         text: `From: ${name} <${email}>\nSubject: ${subject}\n\n${message}`,
-        html:
-          `<p><strong>From:</strong> ${esc(name)} &lt;${esc(email)}&gt;</p>` +
-          `<p><strong>Subject:</strong> ${esc(subject)}</p>` +
-          `<hr><p>${esc(message).replace(/\n/g, '<br>')}</p>`,
+        html: emailLayout({
+          title: 'New contact message',
+          preheader: `${name}: ${subject}`,
+          bodyHtml:
+            `<table role="presentation" width="100%" cellpadding="0" cellspacing="0"
+                    style="margin-bottom:16px;font-size:14px;line-height:1.6;color:#1f2937">` +
+            `<tr><td style="padding:6px 12px 6px 0;color:#64748b;white-space:nowrap"><strong>From:</strong></td>` +
+            `<td style="padding:6px 0">${esc(name)} &lt;${esc(email)}&gt;</td></tr>` +
+            `<tr><td style="padding:6px 12px 6px 0;color:#64748b;white-space:nowrap"><strong>Subject:</strong></td>` +
+            `<td style="padding:6px 0">${esc(subject)}</td></tr></table>` +
+            `<div style="padding:14px 16px;background-color:#f8f9fc;border:1px solid #e5e9f0;border-radius:10px;
+                        font-size:14px;line-height:1.7;color:#1f2937;white-space:pre-wrap">${esc(message).replace(/\n/g, '<br>')}</div>` +
+            para('Hit reply to respond directly to the sender — their address is set as Reply-To.'),
+          reason: 'This message was sent through the WorldTaker public contact form.',
+        }),
       });
       return { message: 'Thank you — your message has been sent.' };
     },
